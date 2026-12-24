@@ -46,7 +46,7 @@ function toggleMobileSidebar() {
     </Sheet>
 
     <!-- Main Application Area -->
-    <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div class="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <AppHeader @toggle-mobile-sidebar="toggleMobileSidebar" />
 
       <main class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 lg:p-8">

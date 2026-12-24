@@ -141,7 +141,7 @@ async function handleLogout() {
 
 <template>
   <aside
-    class="flex h-full min-h-0 flex-col border-r border-border bg-white transition-all duration-300"
+    class="flex h-full min-h-0 flex-col overflow-hidden border-r border-border bg-white transition-all duration-300"
     :class="collapsed ? 'w-19' : 'w-65'"
   >
     <!-- Brand -->
