@@ -23,9 +23,9 @@ function toggleMobileSidebar() {
 </script>
 
 <template>
-  <div class="flex min-h-screen bg-[#F0F8FF]">
+  <div class="flex h-dvh min-h-0 overflow-hidden bg-[#F0F8FF]">
     <!-- Desktop Sidebar -->
-    <div class="hidden shrink-0 lg:block">
+    <div class="hidden h-full min-h-0 shrink-0 lg:block">
       <AppSidebar
         :collapsed="isSidebarCollapsed"
         @toggle="toggleSidebar"
@@ -46,10 +46,10 @@ function toggleMobileSidebar() {
     </Sheet>
 
     <!-- Main Application Area -->
-    <div class="flex min-h-screen min-w-0 flex-1 flex-col">
+    <div class="flex min-h-0 min-w-0 flex-1 flex-col">
       <AppHeader @toggle-mobile-sidebar="toggleMobileSidebar" />
 
-      <main class="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+      <main class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 lg:p-8">
         <div class="mx-auto w-full max-w-[1600px]">
           <RouterView />
         </div>

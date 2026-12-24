@@ -174,7 +174,7 @@ onMounted(() => { void loadRecommendations() })
 </script>
 
 <template>
-  <main class="space-y-5">
+  <div class="space-y-5">
     <header class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
       <div class="min-w-0">
         <div class="flex items-center gap-2 text-[#2457B8]"><Lightbulb class="size-5" /><h2 class="text-xl font-bold tracking-tight text-[#172B67]">Business Recommendations</h2></div>
@@ -254,5 +254,5 @@ onMounted(() => { void loadRecommendations() })
         <div class="flex justify-end gap-2"><Button variant="outline" size="sm" :disabled="page <= 1 || loading" @click="changePage(-1)">Previous</Button><Button variant="outline" size="sm" :disabled="page >= lastPage || loading" @click="changePage(1)">Next</Button></div>
       </div>
     </section>
-  </main>
+  </div>
 </template>

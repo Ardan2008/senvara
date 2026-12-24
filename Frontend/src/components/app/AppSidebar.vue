@@ -104,7 +104,7 @@ async function handleLogout() {
 
 <template>
   <aside
-    class="flex h-screen flex-col border-r border-border bg-white transition-all duration-300"
+    class="flex h-full min-h-0 flex-col border-r border-border bg-white transition-all duration-300"
     :class="collapsed ? 'w-19' : 'w-65'"
   >
     <!-- Brand -->
@@ -133,7 +133,7 @@ async function handleLogout() {
     </div>
 
     <!-- Navigation -->
-    <nav class="flex-1 space-y-1 overflow-y-auto px-3 py-6">
+    <nav class="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-3 py-6">
       <p
         v-if="!collapsed"
         class="mb-3 px-3 text-[10px] font-bold uppercase tracking-[1.5px] text-muted-foreground"
@@ -146,6 +146,7 @@ async function handleLogout() {
         :key="item.path"
         :to="item.path"
         :title="collapsed ? item.label : undefined"
+        :aria-label="collapsed ? item.label : undefined"
         class="group flex h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors"
         :class="
           isActive(item.path)

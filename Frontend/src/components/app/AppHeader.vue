@@ -46,6 +46,10 @@ const pageInformation: Record<string, { title: string; description: string }> = 
     title: 'Business Recommendations',
     description: 'Review evidence-based suggestions from your business data.',
   },
+  '/app/approval-requests': {
+    title: 'Approval Requests',
+    description: 'Review proposed product price and stock changes.',
+  },
 }
 
 const currentPage = computed(() => {

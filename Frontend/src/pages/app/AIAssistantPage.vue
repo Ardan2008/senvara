@@ -754,7 +754,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="flex h-[calc(100dvh-9rem)] min-h-136 min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+  <div class="flex h-[calc(100dvh-6.75rem)] min-h-[17rem] min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm sm:h-[calc(100dvh-7.75rem)] lg:h-[calc(100dvh-8.75rem)]">
     <section class="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="AI Assistant chat">
       <header class="flex min-h-16 shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-3 sm:px-5">
         <div class="flex min-w-0 items-center gap-3">

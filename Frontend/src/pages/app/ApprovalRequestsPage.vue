@@ -169,7 +169,7 @@ onMounted(() => { void loadRequests() })
 </script>
 
 <template>
-  <main class="space-y-5">
+  <div class="space-y-5">
     <header class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
       <div>
         <div class="flex items-center gap-2 text-[#2457B8]"><ClipboardCheck class="size-5" /><h1 class="text-xl font-bold tracking-tight text-[#172B67]">Approval Requests</h1></div>
@@ -242,5 +242,5 @@ onMounted(() => { void loadRequests() })
         </div>
       </DialogContent>
     </Dialog>
-  </main>
+  </div>
 </template>
