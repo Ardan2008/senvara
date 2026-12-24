@@ -20,7 +20,7 @@ SENVARA has three platform-level account roles. A role determines which workspac
 ### Platform Admin (`platform_admin`)
 
 - Views aggregate platform statistics.
-- Views limited business account metadata: business name when available, otherwise the account display name as a temporary fallback; registration date; and Active/Inactive status.
+- Views limited business account metadata: the MVP business display name from `users.name`, registration date, and Active/Inactive status.
 - Cannot create, update, activate, or deactivate Platform Owner or Platform Admin accounts.
 - Cannot deactivate or reactivate Business Owner accounts.
 - Cannot access private business transactions, product details, AI conversations, or business approval actions.
@@ -78,7 +78,7 @@ Role-mismatch responses must be generic and consistent. They must not disclose w
 Platform monitoring should return only data needed for the stated platform functions:
 
 - Aggregate platform statistics for Platform Owner and Platform Admin.
-- Limited business account metadata for Platform Owner and Platform Admin: business name when available, otherwise the account display name as a temporary fallback; registration date; and Active/Inactive status.
+- Limited business account metadata for Platform Owner and Platform Admin: the MVP business display name from `users.name`, registration date, and Active/Inactive status.
 - Platform audit records for Platform Owner.
 - Platform Admin account management for Platform Owner.
 
@@ -86,7 +86,7 @@ Platform monitoring does not include business-level transaction rows, product de
 
 ## 7. Finalized product decisions
 
-- **Business display name:** Prefer the business name when available. Use the account display name as a temporary fallback. Neither value grants access to private business operational records.
+- **Business display name for the MVP:** The account name remains stored in `users.name` and is used as the temporary business display name. Business ownership continues to use existing `user_id` relationships. No separate businesses table or business profile model is introduced for the MVP; dedicated business profile settings are deferred. The display name does not grant access to private business operational records.
 - **Business Owner deactivation:** Platform Owner is responsible for deactivating and reactivating Business Owner accounts. Platform Admin cannot change Business Owner status. Deactivation does not delete business records, and reactivation preserves existing business data.
 - **Initial Platform Owner and registration:** The initial Platform Owner is provisioned internally. Public registration is exclusively for Business Owners. Platform Owner and Platform Admin accounts have no public registration flow.
 - **Audit retention:** Retain platform audit history during the MVP. A formal retention policy is deferred until production readiness.

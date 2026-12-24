@@ -33,7 +33,7 @@ For a duplicate email, the API returns a generic 202 response without creating a
 
 ## 4. Registration and onboarding boundaries
 
-Registration creates the Business Owner account only. The existing form asks for account name and credentials; there is no separate business profile onboarding step or business-name field in the current account schema. The role specification prefers a business name for limited platform metadata when available, with account display name as a temporary fallback. Whether business profile setup becomes part of registration or a later onboarding step is unresolved.
+Registration creates the Business Owner account only. The existing form asks for account name and credentials; the account name remains stored in `users.name` and serves as the temporary business display name for the MVP. Business ownership continues through existing `user_id` relationships. No separate businesses table or business profile model is introduced for the MVP. Dedicated business profile settings and any additional onboarding fields are deferred.
 
 No platform registration approval workflow exists in the current registration flow. New Business Owners are intended to start Active; any future approval requirement must be decided explicitly and reconciled with that status rule before implementation.
 
@@ -57,7 +57,7 @@ Future role-aware registration and onboarding are acceptable when all of the fol
 
 1. **Email verification:** The users table has an `email_verified_at` column, but the current registration flow does not send or require email verification. Decide whether verification is required, when an account becomes Active, and what happens when verification expires.
 2. **Registration approval:** Decide whether Business Owner registrations require manual or automated approval. If approval is required, define how that interacts with the requirement that new Business Owners start Active and which capabilities are available while awaiting approval.
-3. **Business profile onboarding:** Decide whether to collect a business name or other profile details during registration or after the first login. The current form collects a personal/account name only, and the existing schema has no separate business profile.
+3. **Dedicated business profile settings:** Decide whether future profile settings should collect a business name or other details and whether they belong in registration or later onboarding. For the MVP, `users.name` remains the display-name source and there is no separate business profile model.
 4. **Duplicate-account messaging:** Decide the exact response and copy for an email that is already registered. The current API response is generic, but the frontend says an account may already exist. Choose a consistent anti-enumeration policy and apply it to the API and UI.
 
 ## 7. Scope boundary

@@ -68,7 +68,7 @@ Platform Owner status does not grant automatic access to private business transa
 ### Capabilities
 
 - View aggregate platform statistics.
-- View limited Business Owner account metadata: business name when available, otherwise account display name as a temporary fallback; registration date; and Active/Inactive status.
+- View limited Business Owner account metadata: the MVP business display name from `users.name`, registration date, and Active/Inactive status.
 - Cannot create, update, activate, or deactivate platform accounts or Business Owner accounts.
 - Cannot access private business operational records, product details, AI conversations, recommendations, or business approval actions.
 - Cannot view Platform Owner audit history unless a future product decision explicitly changes the role boundary.
@@ -118,7 +118,7 @@ Future workspace development is acceptable when:
 ## 8. Unresolved UI and product decisions
 
 1. **Dashboard content:** Define exact cards, charts, metric formulas, time ranges, and differences between Platform Owner and Platform Admin dashboards.
-2. **Business account identity:** The current schema has no separate business profile. Decide where a distinct business name will come from; until then use the account display-name fallback.
+2. **Dedicated business profile settings:** Decide whether to add profile fields or onboarding in a later phase. For the MVP, `users.name` is the business display name and no separate businesses table or business profile model is introduced.
 3. **Business Accounts actions:** Define which account metadata Platform Owner can edit beyond activate/deactivate, what confirmation/reason is required, and what feedback follows a status change.
 4. **Admin Management fields:** Define create/edit fields, credential setup/reset flow, confirmation behavior, and whether an administrator can see account history.
 5. **Audit History UI:** Define event filters, searchable fields, pagination, export, detail visibility, and the MVP retention operations. Formal retention policy remains deferred until production readiness.

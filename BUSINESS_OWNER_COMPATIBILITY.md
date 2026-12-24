@@ -8,7 +8,7 @@
 
 The current account table is `users`. Each account has an integer primary key, name, unique email, password hash, optional email verification timestamp, remember token, and timestamps. The `User` model currently has no role or Active/Inactive account status field. See `Backend/database/migrations/0001_01_01_000000_create_users_table.php` and `Backend/app/Models/User.php`.
 
-SENVARA currently has no separate `businesses` table or business profile model. Business records use `users.id` as their owner/tenant key. The finalized role specification prefers a business name for platform metadata, with the account display name as a temporary fallback; the current schema only establishes the account name. The source and storage of a distinct business name remain to be defined before that value can be displayed.
+SENVARA currently has no separate `businesses` table or business profile model. Business records use `users.id` as their owner/tenant key. For the MVP, the account name stored in `users.name` is also the business display name used in limited platform metadata. Dedicated business profile settings are deferred.
 
 ## 2. Existing business data relationships
 
@@ -46,13 +46,13 @@ The relevant model relationships are defined in `Backend/app/Models/User.php`, `
 ### Confirmed structural risks
 
 - **Physical user deletion cascades to business data.** Multiple owner foreign keys use `cascadeOnDelete`, including categories, products, sales, expenses, AI conversations, recommendations, approvals, and stock adjustment history. A deactivation path must update status and must not call physical user deletion. This is the primary data-loss risk.
-- **No business-name field exists in the inspected schema.** The finalized platform metadata rule cannot prefer a distinct business name until its source is defined. Until then, use the account display name as the specified temporary fallback.
+- **No distinct business-name field exists in the inspected schema.** For the MVP, the account display name stored in `users.name` is the business display name. Dedicated business profile settings are deferred.
 - **Historical records contain mixed foreign-key and snapshot behavior.** Sale items preserve values even if a product link is cleared; approval and stock-adjustment history preserve snapshot fields. Compatibility changes must not mistake nullable links for disposable history.
 - **The current user model has no role/status fields.** Migration defaults and rollout ordering must explicitly preserve existing accounts as active Business Owners.
 
 ### Decisions or implementation details still to resolve
 
-- Define whether a future business name belongs on `users` or in a separate business profile. The current model has no business profile, and this assessment does not recommend adding a businesses table without a concrete product requirement.
+- Define any future dedicated business profile fields and onboarding experience. No separate profile structure is required for the MVP, and no businesses table is introduced.
 - Define the exact inactive-account experience and support/reactivation process. The role specification establishes that inactive accounts cannot use protected capabilities, while their data remains retained.
 - Define handling of in-flight requests when a Platform Owner deactivates an account. Every new protected request must enforce active status; implementation should also consider operations already in progress at the time of deactivation.
 - Define migration rollout and rollback for production-scale user data. Confirm row counts, database engine/version, backup, and schema deployment approach before applying a migration.
