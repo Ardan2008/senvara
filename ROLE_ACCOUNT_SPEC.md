@@ -1,6 +1,6 @@
 # SENVARA Role and Account Specification
 
-**Status:** Functional specification for the planned multi-role account foundation. This document describes intended behavior; it does not indicate that role authentication or platform workspaces are implemented.
+**Status:** Functional specification for the planned multi-role account foundation. The role and account-status columns and model constants are implemented by the Phase 1A additive migration. Role-aware authentication, authorization, platform account operations, and registered platform routes are not implemented.
 
 ## 1. Purpose
 
@@ -69,7 +69,7 @@ Role-mismatch responses must be generic and consistent. They must not disclose w
 
 - Every existing business account remains a Business Owner (`business_owner`).
 - Existing user IDs and business records must be preserved. Role introduction must not recreate accounts, transfer ownership, or alter business records.
-- Because existing accounts do not currently have a role or status field, the role foundation should assign them Business Owner and Active status so the transition preserves their current ability to sign in. The migration plan must verify this against the production data before rollout.
+- Phase 1A added role and status columns with `business_owner` and `active` defaults so existing accounts retain their intended classification and current access. Verify production data and the rollout plan before applying the migration outside testing.
 - Public registration must assign Business Owner on the server. A submitted role value must never grant Platform Owner or Platform Admin access.
 - Platform accounts must not be treated as Business Owners merely because they share the user account infrastructure.
 

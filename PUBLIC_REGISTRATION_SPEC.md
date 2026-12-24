@@ -6,11 +6,13 @@
 
 The current frontend exposes `/register` as a guest-only route. The form requests a full name, email address, password, and password confirmation. It has no role selector. The form performs basic password length and match checks and shows registration validation or request feedback in English. See `Frontend/src/router/index.ts` and `Frontend/src/pages/auth/RegisterPage.vue`.
 
-The frontend submits those values to `POST /api/auth/register`. The backend validates name, email, password length, and confirmation, then explicitly creates a user from those fields. The current registration endpoint has a three-requests-per-minute throttle. There is no role or account-status field in the current user schema, so current accounts do not yet have the planned `business_owner` role or Active status in storage. See `Backend/routes/api.php`, `Backend/app/Http/Controllers/Api/AuthController.php`, and the users migration.
+The frontend submits those values to `POST /api/auth/register`. The backend validates name, email, password length, and confirmation, then explicitly creates a user from those fields. The current registration endpoint has a three-requests-per-minute throttle. Since Phase 1A, the `users` table has role and status columns defaulting to `business_owner` and `active`; registration does not accept or mass-assign either field. However, the current login and protected-route behavior does not enforce role or status, and auth/profile responses do not expose them. See `Backend/routes/api.php`, `Backend/app/Http/Controllers/Api/AuthController.php`, `Backend/app/Models/User.php`, and the additive role/status migration.
 
 On a normal successful registration, the API returns a user and token, but the frontend does not store that token or automatically authenticate the new account. It redirects to `/login?registered=1`; the login page displays an English success message. After the user signs in, the default destination is `/app/dashboard`.
 
 For a duplicate email, the API returns a generic 202 response without creating a second user or returning a token. The current auth store treats a response without a token as a possible existing account, and the registration page displays “An account with this email may already exist.” This duplicate-account message remains a product decision.
+
+The successful registration API response currently includes an access token, although the frontend does not store it and directs the user to `/login`. This is the current implementation detail; the intended registration experience remains manual sign-in after registration.
 
 ## 2. Intended registration behavior
 

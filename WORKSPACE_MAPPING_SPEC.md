@@ -1,6 +1,8 @@
 # SENVARA Workspace Mapping Specification
 
-**Status:** Proposed workspace structure for the planned multi-role platform. Platform routes, layouts, dashboards, and navigation described here are not implemented yet. This specification does not change current application behavior.
+**Status:** Proposed workspace structure for the planned multi-role platform. Presentation-only platform UI components and an aggregate monitoring service exist, but platform routes and live data integration are unavailable. This specification does not change current authentication or authorization behavior.
+
+The existing Business Owner workspace is routed and operational. The platform layout, sidebar, dashboard, and statistics cards are scaffolding only; the router does not register `/owner`, `/admin`, or `/platform/dashboard`, and the API has no platform monitoring endpoint.
 
 ## 1. Workspace map
 
@@ -55,6 +57,8 @@ The business workspace must not show Platform Monitoring, Business Accounts, Adm
 - Review platform audit history.
 
 Platform Owner status does not grant automatic access to private business transaction details, product details, AI conversations, recommendations, or business approval actions. Business account management is limited to the approved account metadata and lifecycle controls; it is not a business operations workspace.
+
+The Platform Owner workspace described here is planned functionality. A reusable `PlatformLayout`, `PlatformSidebar`, and dashboard presentation page exist, but they are not registered routes and do not authenticate a platform account or provide management operations.
 
 ## 4. Platform Admin workspace
 
@@ -127,6 +131,30 @@ Future workspace development is acceptable when:
 8. **Profile/header content:** Define which identity fields and role labels appear in each workspace header.
 9. **Cross-workspace redirect behavior:** Define whether an authenticated user who opens the wrong workspace is redirected to their own dashboard or shown an access-denied page. Either behavior must preserve the generic role-disclosure policy.
 
-## 9. Implementation boundary
+## 9. Implemented, presentation-only, and planned functionality
+
+### Implemented data foundation
+
+- Phase 1A added `users.role` and `users.status`, with defaults of `business_owner` and `active`, plus matching model constants. Authentication, API responses, and route authorization do not yet use these values.
+- Phase 3 added `PlatformMonitoringService::businessAccountStatistics()`. It uses an aggregate query scoped to `business_owner` and returns integer values for `total_business_accounts`, `active_business_accounts`, and `inactive_business_accounts`. Four feature tests cover empty data, status counts, exclusion of platform roles, and aggregate-only output.
+- No platform-wide activity/audit source exists. Business-scoped stock adjustment history is not a platform activity feed; the activity panel remains an explicit empty state.
+
+### Presentation-only frontend
+
+- `PlatformLayout`, `PlatformSidebar`, and `PlatformDashboardPage` provide responsive presentation scaffolding, including the SENVARA wordmark and navigation presentation. They are not registered with the router. Sidebar entries are not backed by role authorization or live operations.
+- Phases 4–5 added the `PlatformBusinessAccountStatistics` TypeScript contract, a payload adapter, and reusable `PlatformAccountStatisticsCards`. The dashboard page is wired to that presentation and supports loading, unavailable, error, and ready states. It defaults to unavailable because no live endpoint exists.
+- The platform activity section remains empty. The current UI displays no fabricated account counts or activity.
+
+### Planned integration and security work
+
+- Add role-specific login entry points and server-side role/status enforcement, return role/status in authenticated profile data, and keep role-mismatch responses generic.
+- Create a controlled internal provisioning process for Platform Owner and Platform Admin accounts. Public registration remains Business Owner-only.
+- Add role authorization to every business and platform endpoint. Platform Owner account management, Business Owner status changes, and Platform Admin management are not implemented.
+- Define and implement durable invalidation of tokens issued before deactivation, including after reactivation. Current JWT blacklist behavior handles individual logout tokens but does not establish the required per-account lifecycle guarantee.
+- Provide a protected aggregate monitoring endpoint and connect the dashboard adapter. Do not expose individual business records through this endpoint.
+- Define and implement persistent platform audit history before presenting platform-wide activity. No existing source supports that feed.
+- Add role-aware frontend guards, platform login pages, and role-filtered navigation while preserving existing Business Owner routes and behavior.
+
+## 10. Implementation boundary
 
 This document maps intended workspaces and navigation only. It does not add routes, layouts, pages, APIs, database fields, or authorization behavior. The current application continues to expose only the existing Business Owner workspace until separate implementation phases are completed.

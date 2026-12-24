@@ -6,9 +6,11 @@
 
 ## 1. Existing business account structure
 
-The current account table is `users`. Each account has an integer primary key, name, unique email, password hash, optional email verification timestamp, remember token, and timestamps. The `User` model currently has no role or Active/Inactive account status field. See `Backend/database/migrations/0001_01_01_000000_create_users_table.php` and `Backend/app/Models/User.php`.
+The current account table is `users`. Each account has an integer primary key, name, unique email, password hash, optional email verification timestamp, remember token, and timestamps. Phase 1A added `role` and `status` string columns through the additive migration `Backend/database/migrations/2026_12_24_000001_add_role_and_status_to_users_table.php`; their defaults are `business_owner` and `active`. `Backend/app/Models/User.php` defines constants for all three roles and both statuses. These fields are stored, but current authentication and authorization do not yet enforce them or return them in auth/profile responses.
 
 SENVARA currently has no separate `businesses` table or business profile model. Business records use `users.id` as their owner/tenant key. For the MVP, the account name stored in `users.name` is also the business display name used in limited platform metadata. Dedicated business profile settings are deferred.
+
+The Phase 1A migration is additive and does not change user IDs or business ownership columns. Its defaults are designed to keep existing accounts classified as active Business Owners when applied. This describes the migration definition; live production data and a production rollout have not been verified here.
 
 ## 2. Existing business data relationships
 
@@ -48,7 +50,7 @@ The relevant model relationships are defined in `Backend/app/Models/User.php`, `
 - **Physical user deletion cascades to business data.** Multiple owner foreign keys use `cascadeOnDelete`, including categories, products, sales, expenses, AI conversations, recommendations, approvals, and stock adjustment history. A deactivation path must update status and must not call physical user deletion. This is the primary data-loss risk.
 - **No distinct business-name field exists in the inspected schema.** For the MVP, the account display name stored in `users.name` is the business display name. Dedicated business profile settings are deferred.
 - **Historical records contain mixed foreign-key and snapshot behavior.** Sale items preserve values even if a product link is cleared; approval and stock-adjustment history preserve snapshot fields. Compatibility changes must not mistake nullable links for disposable history.
-- **The current user model has no role/status fields.** Migration defaults and rollout ordering must explicitly preserve existing accounts as active Business Owners.
+- **Stored roles and statuses are not enforced by authentication yet.** The Phase 1A migration defaults existing rows to active Business Owners, but production rollout and role-aware access enforcement remain outstanding.
 
 ### Decisions or implementation details still to resolve
 
