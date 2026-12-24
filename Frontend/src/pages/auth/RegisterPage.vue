@@ -6,6 +6,7 @@ import {
   ArrowRight,
   Eye,
   EyeOff,
+  LoaderCircle,
   LockKeyhole,
   Mail,
   UserRound,
@@ -15,6 +16,7 @@ import {
 import axios from "axios";
 
 import { useAuthStore } from "@/stores/auth";
+import { useNotification } from "@/composables/useNotification";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -29,6 +31,7 @@ import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 
 const authStore = useAuthStore();
+const notify = useNotification();
 const router = useRouter();
 
 const name = ref("");
@@ -76,20 +79,22 @@ function getErrorMessage(error: unknown): string {
       return "Unable to connect to the server. Please try again.";
     }
 
-    return (
-      response.data?.message ||
-      "Registration failed. Please try again."
-    );
+    return "Account creation could not be completed. Please try again.";
   }
 
-  if (error instanceof Error) {
-    return error.message;
+  if (
+    error instanceof Error &&
+    error.message === "An account with this email may already exist."
+  ) {
+    return "An account with this email may already exist.";
   }
 
-  return "An unexpected error occurred.";
+  return "Account creation could not be completed. Please try again.";
 }
 
 async function handleSubmit() {
+  if (authStore.isLoading) return;
+
   feedback.value = "";
 
   if (password.value.length < 8) {
@@ -123,8 +128,22 @@ async function handleSubmit() {
       },
     });
   } catch (error) {
-    feedbackType.value = "error";
-    feedback.value = getErrorMessage(error);
+    const message = getErrorMessage(error);
+    const status = axios.isAxiosError(error)
+      ? error.response?.status
+      : undefined;
+
+    if (
+      status === 422 ||
+      status === 429 ||
+      (error instanceof Error &&
+        error.message === "An account with this email may already exist.")
+    ) {
+      feedbackType.value = "error";
+      feedback.value = message;
+    } else {
+      notify.error(message, { dedupeKey: "registration-request-error" });
+    }
   }
 }
 </script>
@@ -331,9 +350,7 @@ async function handleSubmit() {
                   </Button>
                 </div>
 
-                <p class="text-xs text-slate-400">
-                  Use at least 8 characters.
-                </p>
+                <p class="text-xs text-slate-400">Use at least 8 characters.</p>
               </div>
 
               <!-- Confirm Password -->
@@ -407,13 +424,21 @@ async function handleSubmit() {
               <Button
                 type="submit"
                 :disabled="authStore.isLoading"
+                :aria-busy="authStore.isLoading"
                 class="h-12 w-full gap-2 bg-brand-blue font-semibold text-white shadow-sm transition-all hover:bg-brand-navy"
               >
-                {{
-                  authStore.isLoading ? "Creating Account..." : "Create Account"
-                }}
+                <LoaderCircle
+                  v-if="authStore.isLoading"
+                  class="size-4 animate-spin motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
+                <ArrowRight v-else class="size-4" aria-hidden="true" />
 
-                <ArrowRight v-if="!authStore.isLoading" class="size-4" />
+                <span>
+                  {{
+                    authStore.isLoading ? "Creating account…" : "Create Account"
+                  }}
+                </span>
               </Button>
             </form>
 

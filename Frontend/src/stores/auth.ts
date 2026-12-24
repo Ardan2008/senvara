@@ -2,7 +2,7 @@ import { computed, ref } from "vue";
 import { defineStore } from "pinia";
 import axios from "axios";
 
-import api from "@/services/api";
+import api, { resetSessionExpirationHandling } from "@/services/api";
 import type {
   AuthResponse,
   AuthUser,
@@ -18,9 +18,11 @@ export const useAuthStore = defineStore("auth", () => {
 
   const user = ref<AuthUser | null>(null);
   const isLoading = ref(false);
+  const isLoggingOut = ref(false);
 
   // A stored token is not considered authenticated until validated.
   const isSessionValidated = ref(false);
+  const isRestoringSession = ref(Boolean(token.value));
 
   const isAuthenticated = computed(() =>
     Boolean(token.value && isSessionValidated.value),
@@ -32,6 +34,7 @@ export const useAuthStore = defineStore("auth", () => {
     isSessionValidated.value = true;
 
     sessionStorage.setItem(TOKEN_KEY, data.access_token);
+    resetSessionExpirationHandling();
   }
 
   function clearAuth() {
@@ -43,6 +46,10 @@ export const useAuthStore = defineStore("auth", () => {
   }
 
   async function register(credentials: RegisterCredentials) {
+    if (isLoading.value) {
+      throw new Error("An authentication request is already in progress.");
+    }
+
     isLoading.value = true;
 
     try {
@@ -68,6 +75,10 @@ export const useAuthStore = defineStore("auth", () => {
   }
 
   async function login(credentials: LoginCredentials) {
+    if (isLoading.value) {
+      throw new Error("An authentication request is already in progress.");
+    }
+
     isLoading.value = true;
 
     try {
@@ -117,25 +128,44 @@ export const useAuthStore = defineStore("auth", () => {
     }
   }
 
-  async function logout() {
-    try {
-      if (token.value) {
-        await api.post("/auth/logout");
+  function finishSessionRestoration() {
+    isRestoringSession.value = false;
+  }
+
+  let logoutRequest: Promise<void> | null = null;
+
+  function logout() {
+    if (logoutRequest) return logoutRequest;
+
+    isLoggingOut.value = true;
+    const request = Promise.resolve().then(async () => {
+      try {
+        if (token.value) {
+          await api.post("/auth/logout");
+        }
+      } finally {
+        clearAuth();
+        isLoggingOut.value = false;
+        logoutRequest = null;
       }
-    } finally {
-      clearAuth();
-    }
+    });
+
+    logoutRequest = request;
+    return request;
   }
 
   return {
     token,
     user,
     isLoading,
+    isLoggingOut,
     isAuthenticated,
     isSessionValidated,
+    isRestoringSession,
     register,
     login,
     fetchProfile,
+    finishSessionRestoration,
     logout,
     clearAuth,
   };

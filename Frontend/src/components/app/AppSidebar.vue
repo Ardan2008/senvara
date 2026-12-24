@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { useRoute, useRouter, RouterLink } from "vue-router";
 import {
   LayoutDashboard,
@@ -11,12 +11,15 @@ import {
   Sparkles,
   Lightbulb,
   ClipboardCheck,
+  LoaderCircle,
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
 } from "lucide-vue-next";
 
 import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/composables/useConfirm";
+import { useNotification } from "@/composables/useNotification";
 import { useAuthStore } from "@/stores/auth";
 
 defineProps<{
@@ -30,6 +33,9 @@ const emit = defineEmits<{
 const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
+const { confirm } = useConfirm();
+const notify = useNotification();
+const isLoggingOut = ref(false);
 
 const navigation = [
   {
@@ -92,12 +98,43 @@ function isActive(path: string) {
 }
 
 async function handleLogout() {
+  if (isLoggingOut.value || authStore.isLoggingOut) return;
+
+  const confirmed = await confirm({
+    title: "Log out of SENVARA?",
+    description: "You will need to sign in again to access your workspace.",
+    confirmLabel: "Log out",
+    cancelLabel: "Cancel",
+  });
+
+  if (!confirmed || isLoggingOut.value || authStore.isLoggingOut) return;
+
+  isLoggingOut.value = true;
+  const loadingId = notify.loading("Signing out…", { dedupeKey: "logout-in-progress" });
+  let serverLogoutSucceeded = false;
+
   try {
     await authStore.logout();
+    serverLogoutSucceeded = true;
   } catch {
     authStore.clearAuth();
-  } finally {
+  }
+
+  try {
+    notify.dismiss(loadingId);
     await router.replace({ name: "login" });
+
+    if (serverLogoutSucceeded) {
+      notify.success("You have been logged out.", { dedupeKey: "logout-complete" });
+    }
+    else {
+      notify.warning("You have been signed out on this device, but the server could not confirm logout.", {
+        dedupeKey: "logout-server-unavailable",
+      });
+    }
+  } finally {
+    notify.dismiss(loadingId);
+    isLoggingOut.value = false;
   }
 }
 </script>
@@ -194,10 +231,14 @@ async function handleLogout() {
         class="mt-2 w-full justify-start gap-3 rounded-xl px-3 text-sm font-medium text-slate-600 hover:bg-red-50 hover:text-[#C81035]"
         :class="collapsed ? 'justify-center px-0' : ''"
         :title="collapsed ? 'Sign Out' : undefined"
+        :aria-label="collapsed ? (isLoggingOut ? 'Signing out' : 'Sign Out') : undefined"
+        :disabled="isLoggingOut || authStore.isLoggingOut"
+        :aria-busy="isLoggingOut || authStore.isLoggingOut"
         @click="handleLogout"
       >
-        <LogOut class="size-4.75 shrink-0" />
-        <span v-if="!collapsed">Sign Out</span>
+        <LoaderCircle v-if="isLoggingOut || authStore.isLoggingOut" class="size-4.75 shrink-0 animate-spin motion-reduce:animate-none" />
+        <LogOut v-else class="size-4.75 shrink-0" />
+        <span v-if="!collapsed">{{ isLoggingOut || authStore.isLoggingOut ? "Signing out…" : "Sign Out" }}</span>
       </Button>
     </div>
   </aside>

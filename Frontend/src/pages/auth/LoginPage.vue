@@ -6,6 +6,7 @@ import {
   ArrowRight,
   Eye,
   EyeOff,
+  LoaderCircle,
   LockKeyhole,
   Mail,
   Sparkles,
@@ -13,6 +14,7 @@ import {
 import axios from "axios";
 
 import { useAuthStore } from "@/stores/auth";
+import { useNotification } from "@/composables/useNotification";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -27,6 +29,7 @@ import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 
 const authStore = useAuthStore();
+const notify = useNotification();
 const route = useRoute();
 const router = useRouter();
 
@@ -99,20 +102,15 @@ function getErrorMessage(error: unknown): string {
       return "Unable to connect to the server. Please try again.";
     }
 
-    return (
-      response.data?.message ||
-      "Login failed. Please try again."
-    );
+    return "Sign in could not be completed. Please try again.";
   }
 
-  if (error instanceof Error) {
-    return error.message;
-  }
-
-  return "An unexpected error occurred.";
+  return "Sign in could not be completed. Please try again.";
 }
 
 async function handleSubmit() {
+  if (authStore.isLoading) return;
+
   feedback.value = "";
 
   try {
@@ -126,7 +124,16 @@ async function handleSubmit() {
     await router.replace(getRedirectDestination());
   } catch (error) {
     feedbackType.value = "error";
-    feedback.value = getErrorMessage(error);
+    const message = getErrorMessage(error);
+    const status = axios.isAxiosError(error)
+      ? error.response?.status
+      : undefined;
+
+    if (status === 401 || status === 422 || status === 429) {
+      feedback.value = message;
+    } else {
+      notify.error(message, { dedupeKey: "login-request-error" });
+    }
   }
 }
 </script>
@@ -236,9 +243,7 @@ async function handleSubmit() {
 
         <Card class="border-slate-200 bg-white shadow-sm">
           <CardHeader class="space-y-1 pb-5">
-            <CardTitle class="text-lg text-brand-navy">
-              Sign In
-            </CardTitle>
+            <CardTitle class="text-lg text-brand-navy"> Sign In </CardTitle>
 
             <CardDescription>
               Use your registered email and password.
@@ -329,14 +334,19 @@ async function handleSubmit() {
               <Button
                 type="submit"
                 :disabled="authStore.isLoading"
+                :aria-busy="authStore.isLoading"
                 class="h-12 w-full gap-2 bg-brand-blue font-semibold text-white shadow-sm transition-all hover:bg-brand-navy"
               >
-                {{ authStore.isLoading ? "Signing In..." : "Sign In" }}
-
-                <ArrowRight
-                  v-if="!authStore.isLoading"
-                  class="size-4"
+                <LoaderCircle
+                  v-if="authStore.isLoading"
+                  class="size-4 animate-spin motion-reduce:animate-none"
+                  aria-hidden="true"
                 />
+                <ArrowRight v-else class="size-4" aria-hidden="true" />
+
+                <span>{{
+                  authStore.isLoading ? "Signing in…" : "Sign In"
+                }}</span>
               </Button>
             </form>
 
