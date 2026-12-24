@@ -10,10 +10,10 @@ SENVARA has three platform-level account roles. A role determines which workspac
 
 ### Platform Owner (`platform_owner`)
 
-- Manages Platform Admin accounts, including their creation and account lifecycle.
+- Long-term responsibility: manages Platform Admin accounts, including their creation and account lifecycle. Full Platform Admin management is deferred from the competition MVP unless essential to the demonstration.
 - Is responsible for deactivating and reactivating Business Owner accounts.
-- Monitors platform activity and can review platform audit records.
-- Can view the aggregate platform statistics and limited business account metadata available to Platform Admins.
+- Can view aggregate platform statistics and limited Business Owner account metadata.
+- Platform-wide activity and audit review are planned capabilities and are deferred from the competition MVP because no platform-wide event source exists.
 - Has no automatic access to private business transaction details, product details, AI conversations, or business approval actions.
 - Is provisioned through a controlled internal process. Public registration cannot create this role.
 
@@ -21,6 +21,7 @@ SENVARA has three platform-level account roles. A role determines which workspac
 
 - Views aggregate platform statistics.
 - Views limited business account metadata: the MVP business display name from `users.name`, registration date, and Active/Inactive status.
+- Can search Business Owner accounts by name and filter the list by status in the proposed MVP.
 - Cannot create, update, activate, or deactivate Platform Owner or Platform Admin accounts.
 - Cannot deactivate or reactivate Business Owner accounts.
 - Cannot access private business transactions, product details, AI conversations, or business approval actions.
@@ -79,8 +80,8 @@ Platform monitoring should return only data needed for the stated platform funct
 
 - Aggregate platform statistics for Platform Owner and Platform Admin.
 - Limited business account metadata for Platform Owner and Platform Admin: the MVP business display name from `users.name`, registration date, and Active/Inactive status.
-- Platform audit records for Platform Owner.
-- Platform Admin account management for Platform Owner.
+- Platform audit records for Platform Owner (deferred from the competition MVP; no platform-wide event source exists).
+- Platform Admin account management for Platform Owner (full management deferred from the competition MVP unless essential to the demonstration).
 
 Platform monitoring does not include business-level transaction rows, product details, AI conversation content, recommendation contents, or business approval actions. Platform Owner status does not bypass this boundary.
 
@@ -89,16 +90,20 @@ Platform monitoring does not include business-level transaction rows, product de
 - **Business display name for the MVP:** The account name remains stored in `users.name` and is used as the temporary business display name. Business ownership continues to use existing `user_id` relationships. No separate businesses table or business profile model is introduced for the MVP; dedicated business profile settings are deferred. The display name does not grant access to private business operational records.
 - **Business Owner deactivation:** Platform Owner is responsible for deactivating and reactivating Business Owner accounts. Platform Admin cannot change Business Owner status. Deactivation does not delete business records, and reactivation preserves existing business data.
 - **Initial Platform Owner and registration:** The initial Platform Owner is provisioned internally. Public registration is exclusively for Business Owners. Platform Owner and Platform Admin accounts have no public registration flow.
-- **Audit retention:** Retain platform audit history during the MVP. A formal retention policy is deferred until production readiness.
+- **Platform monitoring MVP:** Platform Owner and Platform Admin use the three aggregate Business Owner account counts and a read-only Business Accounts list containing account name (`users.name`), registration date (`users.created_at`), and status (`users.status`). The list supports simple name search and status filtering. It excludes email and operational records.
+- **Platform Admin MVP:** Platform Admin has read-only access to the aggregate dashboard and limited Business Accounts list; lifecycle actions are excluded.
+- **Platform Owner MVP:** Business Owner lifecycle management remains a separately reviewed dependency and is excluded from the proposed MVP API contract until reviewed. Full Platform Admin management is deferred unless essential to the competition demonstration.
+- **MVP analytics boundary:** The three account counts are the only MVP statistics; total equals active plus inactive. No advanced analytics, financial aggregates, or fabricated live statistics are included.
+- **Platform activity and audit:** The activity feed and audit history are deferred from the competition MVP because no platform-wide event source exists. If a source is introduced, retain its history during the MVP; formal retention policy remains deferred until production readiness.
 - **Role-mismatch messaging:** Use generic, consistent messages that do not disclose account existence or account role.
 
 ## 8. Deferred product decisions
 
 1. **Initial Platform Owner operations:** Choose authorized provisioning operators, recovery procedure, and whether the platform permits one or multiple Platform Owners.
-2. **Platform Admin lifecycle details:** Decide which profile fields an owner may update and whether account changes require a reason.
+2. **Platform Admin lifecycle details:** Full account creation, editing, credential setup, and lifecycle are deferred unless essential to the competition demonstration.
 3. **Inactive account experience:** Decide exact user-facing copy and whether inactive users can contact support or request reactivation.
-4. **Platform statistics:** Define metric formulas, time zone, reporting windows, and whether financial aggregates are included. Ensure small cohorts cannot expose a particular business's activity.
-5. **Audit details:** Define event categories, metadata fields, export needs, and access review. Formal retention remains deferred until production readiness.
+4. **Business Owner lifecycle dependency:** Review whether activate/deactivate actions are essential for the competition MVP, including required confirmation, reason, and user feedback. No proposed endpoint is defined until that review is complete.
+5. **Audit details and retention:** Audit history/feed is deferred because no event source exists. Define event fields and formal retention policy during production readiness if the capability proceeds.
 6. **Additional protections:** Decide whether platform accounts require MFA, stronger password policy, or shorter session lifetime.
 7. **Registration verification:** Decide whether Business Owner registration requires email verification or additional abuse controls beyond current rate limiting.
 

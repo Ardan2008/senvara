@@ -2,7 +2,9 @@
 
 **Status:** Proposed workspace structure for the planned multi-role platform. Presentation-only platform UI components and an aggregate monitoring service exist, but platform routes and live data integration are unavailable. This specification does not change current authentication or authorization behavior.
 
-The existing Business Owner workspace is routed and operational. The platform layout, sidebar, dashboard, and statistics cards are scaffolding only; the router does not register `/owner`, `/admin`, or `/platform/dashboard`, and the API has no platform monitoring endpoint.
+Competition MVP decisions and proposed, unimplemented platform API contracts are documented in `PLATFORM_MVP_SPEC.md`.
+
+The existing Business Owner workspace is routed and operational. The platform layout, sidebar, dashboard, statistics cards, and `PlatformBusinessAccountsPage.vue` are presentation scaffolding only. The Business Accounts page is not registered in the router, its sidebar item remains disabled, and the proposed Business Accounts API endpoint is unavailable. The router does not register `/owner`, `/admin`, or `/platform/dashboard`; platform data APIs are not implemented, so the platform workspace is not operational.
 
 ## 1. Workspace map
 
@@ -52,11 +54,11 @@ The business workspace must not show Platform Monitoring, Business Accounts, Adm
 
 - View aggregate platform monitoring.
 - View limited Business Owner account metadata.
-- Deactivate and reactivate Business Owner accounts. Deactivation must preserve business records and invalidate existing access; reactivation must preserve those records and must not restore old tokens.
-- Manage Platform Admin accounts.
-- Review platform audit history.
+- Business Owner deactivation/reactivation remains a separately reviewed dependency and is outside the proposed MVP API contract until that review is complete. The long-term lifecycle requirement remains: preserve business records and ensure reactivation does not restore previously invalidated access.
+- Full Platform Admin management is deferred unless essential to the competition demonstration.
+- Platform audit history is deferred from the competition MVP because no platform-wide event source exists.
 
-Platform Owner status does not grant automatic access to private business transaction details, product details, AI conversations, recommendations, or business approval actions. Business account management is limited to the approved account metadata and lifecycle controls; it is not a business operations workspace.
+Platform Owner status does not grant automatic access to private business transaction details, product details, AI conversations, recommendations, or business approval actions. When implemented, Business Account management is limited to approved account metadata and lifecycle controls; it is not a business operations workspace. Lifecycle controls are excluded from the proposed competition MVP API contract pending separate review.
 
 The Platform Owner workspace described here is planned functionality. A reusable `PlatformLayout`, `PlatformSidebar`, and dashboard presentation page exist, but they are not registered routes and do not authenticate a platform account or provide management operations.
 
@@ -73,6 +75,7 @@ The Platform Owner workspace described here is planned functionality. A reusable
 
 - View aggregate platform statistics.
 - View limited Business Owner account metadata: the MVP business display name from `users.name`, registration date, and Active/Inactive status.
+- Search by account name and filter by status in the proposed MVP list. A prepared Business Accounts presentation component exists, but it is not registered and no live Business Accounts API is implemented.
 - Cannot create, update, activate, or deactivate platform accounts or Business Owner accounts.
 - Cannot access private business operational records, product details, AI conversations, recommendations, or business approval actions.
 - Cannot view Platform Owner audit history unless a future product decision explicitly changes the role boundary.
@@ -83,9 +86,9 @@ The Platform Owner workspace described here is planned functionality. A reusable
 |---|---:|---:|---:|---|
 | Dashboard | Yes | Yes | No | Platform dashboard at `/platform/dashboard`; role-appropriate content. Business Owner uses the existing `/app/dashboard`. |
 | Platform Monitoring | Yes | Yes | No | Aggregate platform statistics. No private business transaction records. |
-| Business Accounts | Yes | Yes, read-only | No | Limited account metadata. Platform Owner may use approved activate/deactivate controls; Platform Admin cannot change status. |
-| Admin Management | Yes | No | No | Platform Owner manages Platform Admin accounts. |
-| Audit History | Yes | No | No | Platform-level audit records, including platform account lifecycle events. |
+| Business Accounts | Yes | Yes, read-only | No | MVP list is limited to account name, registration date, and status, with simple search/status filtering. Lifecycle controls are excluded pending separate review. |
+| Admin Management | Deferred from MVP unless essential | No | No | Full Platform Admin management is deferred. |
+| Audit History | Deferred | No | No | No platform-wide event source currently exists. |
 
 No platform navigation item should appear in the Business Owner workspace. No business operational navigation item should appear in the platform workspace. The Business Accounts view is an account metadata/lifecycle view; it must not become a shortcut to business transaction, product, AI, or approval data.
 
@@ -121,15 +124,14 @@ Future workspace development is acceptable when:
 
 ## 8. Unresolved UI and product decisions
 
-1. **Dashboard content:** Define exact cards, charts, metric formulas, time ranges, and differences between Platform Owner and Platform Admin dashboards.
-2. **Dedicated business profile settings:** Decide whether to add profile fields or onboarding in a later phase. For the MVP, `users.name` is the business display name and no separate businesses table or business profile model is introduced.
-3. **Business Accounts actions:** Define which account metadata Platform Owner can edit beyond activate/deactivate, what confirmation/reason is required, and what feedback follows a status change.
-4. **Admin Management fields:** Define create/edit fields, credential setup/reset flow, confirmation behavior, and whether an administrator can see account history.
-5. **Audit History UI:** Define event filters, searchable fields, pagination, export, detail visibility, and the MVP retention operations. Formal retention policy remains deferred until production readiness.
-6. **Inactive and mismatch states:** Define exact inactive-account message, support path, and visual state. Role mismatch messaging is finalized as generic and non-disclosing.
-7. **Navigation presentation:** Decide platform sidebar labels, icons, collapsed behavior, active states, and mobile drawer structure while retaining SENVARA's existing design system.
-8. **Profile/header content:** Define which identity fields and role labels appear in each workspace header.
-9. **Cross-workspace redirect behavior:** Define whether an authenticated user who opens the wrong workspace is redirected to their own dashboard or shown an access-denied page. Either behavior must preserve the generic role-disclosure policy.
+1. **Business Owner lifecycle dependency:** Decide whether activate/deactivate is in the competition MVP and, if so, required confirmation, reason, and feedback. Until separately reviewed, these actions are excluded from the proposed API contract.
+2. **Platform Admin management:** Full creation, edit, credential, and lifecycle details remain deferred unless essential to the competition demonstration.
+3. **Dedicated business profile settings:** For the MVP, `users.name` is the business display name; no separate businesses table or business profile model is introduced.
+4. **Audit History:** The activity feed and audit history are deferred because no platform-wide event source exists. Event fields, filters, and formal retention policy remain for production readiness.
+5. **Inactive and mismatch states:** Define exact inactive-account message, support path, and visual state. Role mismatch messaging is finalized as generic and non-disclosing.
+6. **Navigation presentation:** Decide final role-specific sidebar labels, icons, collapsed behavior, active states, and mobile drawer behavior.
+7. **Profile/header content:** Define which identity fields and role labels appear in each workspace header.
+8. **Cross-workspace redirect behavior:** Decide whether an account that opens the wrong workspace is redirected or shown an access-denied page, preserving the generic role-disclosure policy.
 
 ## 9. Implemented, presentation-only, and planned functionality
 
@@ -142,6 +144,7 @@ Future workspace development is acceptable when:
 ### Presentation-only frontend
 
 - `PlatformLayout`, `PlatformSidebar`, and `PlatformDashboardPage` provide responsive presentation scaffolding, including the SENVARA wordmark and navigation presentation. They are not registered with the router. Sidebar entries are not backed by role authorization or live operations.
+- `PlatformBusinessAccountsPage.vue` is a prepared presentation component only. It is not registered with the router, the Business Accounts sidebar item remains disabled, and the proposed API endpoint is unavailable.
 - Phases 4–5 added the `PlatformBusinessAccountStatistics` TypeScript contract, a payload adapter, and reusable `PlatformAccountStatisticsCards`. The dashboard page is wired to that presentation and supports loading, unavailable, error, and ready states. It defaults to unavailable because no live endpoint exists.
 - The platform activity section remains empty. The current UI displays no fabricated account counts or activity.
 
