@@ -55,17 +55,14 @@ function formatDate(value: string): string {
 function getErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
     if (error.response?.status === 401) {
-      return "Your session has expired. Please sign in again.";
+      return "";
     }
 
     if (error.response?.status === 404) {
       return "This category could not be found.";
     }
 
-    return (
-      error.response?.data?.message ||
-      "Unable to load category details. Please try again."
-    );
+    return "Unable to load category details. Please try again.";
   }
 
   return "An unexpected error occurred. Please try again.";

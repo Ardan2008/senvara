@@ -39,35 +39,29 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { useConfirm } from "@/composables/useConfirm";
+import { useNotification } from "@/composables/useNotification";
 
 type StatusFilter = "all" | "active" | "inactive";
 
 const categories = ref<Category[]>([]);
+const { confirm } = useConfirm();
+const notify = useNotification();
 const searchQuery = ref("");
 const selectedStatus = ref<StatusFilter>("all");
 
 const isCreateDialogOpen = ref(false);
 const isEditDialogOpen = ref(false);
 const isDetailsDialogOpen = ref(false);
-const isDeleteDialogOpen = ref(false);
 
 const selectedCategoryId = ref<number | null>(null);
 const selectedCategory = ref<Category | null>(null);
 
 const isLoading = ref(false);
 const isDeleting = ref(false);
+const pendingDeleteId = ref<number | null>(null);
 
 const errorMessage = ref("");
-const deleteErrorMessage = ref("");
 let fetchVersion = 0;
 
 const totalCategories = computed(() => categories.value.length);
@@ -101,13 +95,10 @@ const filteredCategories = computed(() => {
 function getErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
     if (error.response?.status === 401) {
-      return "Your session has expired. Please sign in again.";
+      return "";
     }
 
-    return (
-      error.response?.data?.message ||
-      "Unable to load categories. Please try again."
-    );
+    return "Unable to load categories. Please try again.";
   }
 
   return "An unexpected error occurred. Please try again.";
@@ -156,46 +147,43 @@ function openEditDialog(category: Category): void {
   isEditDialogOpen.value = true;
 }
 
-function openDeleteDialog(category: Category): void {
-  selectedCategory.value = category;
-  deleteErrorMessage.value = "";
-  isDeleteDialogOpen.value = true;
-}
+async function openDeleteDialog(category: Category): Promise<void> {
+  if (pendingDeleteId.value !== null || isDeleting.value) return;
 
-async function handleCategoryDeleted(): Promise<void> {
-  if (!selectedCategory.value || isDeleting.value) {
-    return;
-  }
-
-  isDeleting.value = true;
-  deleteErrorMessage.value = "";
-
+  pendingDeleteId.value = category.id;
   try {
-    await deleteCategory(selectedCategory.value.id);
+    const confirmed = await confirm({
+      title: "Delete this category?",
+      description: "This action cannot be undone. If products are still assigned to this category, the server may reject deletion.",
+      confirmLabel: "Delete category",
+      cancelLabel: "Cancel",
+      variant: "destructive",
+      summary: [
+        `Category: ${category.name}`,
+        `Associated products: ${(category.products_count ?? 0).toLocaleString("en-US")}`,
+      ].join("\n"),
+    });
 
-    isDeleteDialogOpen.value = false;
-    selectedCategory.value = null;
+    if (!confirmed) return;
 
+    isDeleting.value = true;
+    await deleteCategory(category.id);
+
+    notify.success("Category deleted successfully.");
     await fetchCategories();
   } catch (error) {
-    if (axios.isAxiosError(error)) {
-      if (error.response?.status === 401) {
-        deleteErrorMessage.value =
-          "Your session has expired. Please sign in again.";
-      } else if (error.response?.status === 404) {
-        deleteErrorMessage.value =
-          "This category could not be found. Please refresh the category list.";
-      } else {
-        deleteErrorMessage.value =
-          error.response?.data?.message ||
-          "Unable to delete category. Please try again.";
-      }
+    if (axios.isAxiosError(error) && error.response?.status === 401) return;
+
+    if (axios.isAxiosError(error) && error.response?.status === 404) {
+      notify.error("This category could not be found. Refresh the category list and try again.");
+    } else if (axios.isAxiosError(error) && (error.response?.status === 409 || error.response?.status === 422)) {
+      notify.error("This category may still be assigned to products. Move those products to another category and try again.");
     } else {
-      deleteErrorMessage.value =
-        "An unexpected error occurred. Please try again.";
+      notify.error("Unable to delete the category. Please try again.");
     }
   } finally {
     isDeleting.value = false;
+    pendingDeleteId.value = null;
   }
 }
 
@@ -273,86 +261,6 @@ onMounted(() => {
       v-model:open="isDetailsDialogOpen"
       :category-id="selectedCategoryId"
     />
-
-    <!-- Delete Confirmation Dialog -->
-    <Dialog
-      :open="isDeleteDialogOpen"
-      @update:open="
-        (value) => {
-          if (!isDeleting) {
-            isDeleteDialogOpen = value;
-
-            if (!value) {
-              deleteErrorMessage = '';
-              selectedCategory = null;
-            }
-          }
-        }
-      "
-    >
-      <DialogContent class="sm:max-w-105">
-        <DialogHeader>
-          <DialogTitle class="text-xl text-[#172B67]">
-            Delete Category
-          </DialogTitle>
-
-          <DialogDescription>
-            Are you sure you want to delete this category?
-          </DialogDescription>
-        </DialogHeader>
-
-        <div
-          v-if="selectedCategory"
-          class="rounded-lg border border-red-100 bg-red-50 p-4"
-        >
-          <p class="font-semibold text-[#172B67]">
-            {{ selectedCategory.name }}
-          </p>
-
-          <p class="mt-1 text-sm text-slate-600">
-            {{
-              (selectedCategory.products_count ?? 0).toLocaleString("en-US")
-            }}
-            associated products
-          </p>
-        </div>
-
-        <Alert v-if="deleteErrorMessage" variant="destructive">
-          <AlertDescription>
-            {{ deleteErrorMessage }}
-          </AlertDescription>
-        </Alert>
-
-        <p class="text-sm leading-relaxed text-slate-500">
-          This action cannot be undone. If this category is still associated
-          with products, the server may reject the deletion.
-        </p>
-
-        <DialogFooter>
-          <Button
-            variant="outline"
-            :disabled="isDeleting"
-            @click="isDeleteDialogOpen = false"
-          >
-            Cancel
-          </Button>
-
-          <Button
-            variant="destructive"
-            class="gap-2"
-            :disabled="isDeleting || !selectedCategory"
-            @click="handleCategoryDeleted"
-          >
-            <LoaderCircle
-              v-if="isDeleting"
-              class="size-4 animate-spin"
-            />
-
-            {{ isDeleting ? "Deleting..." : "Delete Category" }}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
 
     <!-- Summary -->
     <div class="grid gap-4 sm:grid-cols-3">
@@ -633,13 +541,17 @@ onMounted(() => {
               </Button>
 
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 class="gap-1.5 border-red-200 text-[#C81035] hover:bg-red-50 hover:text-[#C81035]"
+                :disabled="isDeleting"
+                :aria-busy="isDeleting && pendingDeleteId === category.id"
                 @click="openDeleteDialog(category)"
               >
-                <Trash2 class="size-4" />
-                Delete
+                <LoaderCircle v-if="isDeleting && pendingDeleteId === category.id" class="size-4 animate-spin motion-reduce:animate-none" />
+                <Trash2 v-else class="size-4" />
+                {{ isDeleting && pendingDeleteId === category.id ? "Deleting…" : "Delete" }}
               </Button>
             </div>
           </CardContent>

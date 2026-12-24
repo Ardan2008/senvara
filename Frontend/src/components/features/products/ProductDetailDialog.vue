@@ -57,17 +57,14 @@ function formatDate(value: string): string {
 function getErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
     if (error.response?.status === 401) {
-      return "Your session has expired. Please sign in again.";
+      return "";
     }
 
     if (error.response?.status === 404) {
       return "This product could not be found. It may have been removed.";
     }
 
-    return (
-      error.response?.data?.message ||
-      "Unable to load product details. Please try again."
-    );
+    return "Unable to load product details. Please try again.";
   }
 
   return "An unexpected error occurred. Please try again.";

@@ -48,7 +48,7 @@ async function handleDelete(): Promise<void> {
     emit('deleted')
   } catch (error) {
     if (axios.isAxiosError(error)) {
-      errorMessage.value = error.response?.data?.message || 'Unable to delete product.'
+      errorMessage.value = 'Unable to delete product. Please try again.'
     } else {
       errorMessage.value = 'An unexpected error occurred.'
     }

@@ -19,6 +19,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Switch } from '@/components/ui/switch'
+import { useConfirm } from '@/composables/useConfirm'
+import { useNotification } from '@/composables/useNotification'
 
 import {
   Dialog,
@@ -48,9 +50,13 @@ const emit = defineEmits<{
   saved: []
 }>()
 
+const { confirm } = useConfirm()
+const notify = useNotification()
+
 const categories = ref<Category[]>([])
 const isLoading = ref(false)
 const isSubmitting = ref(false)
+const isConfirming = ref(false)
 const errorMessage = ref('')
 const fieldErrors = ref<Record<string, string[]>>({})
 let requestVersion = 0
@@ -112,10 +118,10 @@ function getErrorMessage(error: unknown): string {
     }
 
     if (error.response?.status === 401) {
-      return 'Your session has expired. Please sign in again.'
+      return ''
     }
 
-    return error.response?.data?.message || 'Unable to save product. Please try again.'
+    return 'Unable to load product information. Please try again.'
   }
 
   return 'An unexpected error occurred. Please try again.'
@@ -231,11 +237,14 @@ function validateForm(): boolean {
 }
 
 async function handleSubmit(): Promise<void> {
-  if (isSubmitting.value || isLoading.value || !validateForm()) {
+  if (isSubmitting.value || isConfirming.value || isLoading.value || !validateForm()) {
     return
   }
 
-  isSubmitting.value = true
+  if (props.mode === 'edit' && !props.productId) {
+    errorMessage.value = 'Product ID is missing.'
+    return
+  }
 
   const payload: ProductPayload = {
     name: form.value.name.trim(),
@@ -252,6 +261,34 @@ async function handleSubmit(): Promise<void> {
     is_active: form.value.is_active,
   }
 
+  isConfirming.value = true
+  let confirmed = false
+
+  try {
+    confirmed = await confirm({
+      title: props.mode === 'create' ? 'Create this product?' : 'Save product changes?',
+      description: props.mode === 'create'
+        ? 'Review the product details before adding it to your inventory.'
+        : 'Apply these changes to the product record?',
+      confirmLabel: props.mode === 'create' ? 'Create product' : 'Save changes',
+      cancelLabel: 'Cancel',
+      summary: [
+        `Product: ${payload.name}`,
+        `SKU: ${payload.sku}`,
+        `Category: ${categories.value.find(category => category.id === payload.category_id)?.name ?? 'Uncategorized'}`,
+        `Cost price: IDR ${Number(payload.cost_price).toLocaleString('en-US')}`,
+        `Selling price: IDR ${Number(payload.selling_price).toLocaleString('en-US')}`,
+        `Stock: ${Number(payload.stock).toLocaleString('en-US')} ${payload.unit}`,
+      ].join('\n'),
+    })
+  } finally {
+    isConfirming.value = false
+  }
+
+  if (!confirmed) return
+
+  isSubmitting.value = true
+
   try {
     if (props.mode === 'create') {
       await createProduct(payload)
@@ -261,10 +298,15 @@ async function handleSubmit(): Promise<void> {
       throw new Error('Product ID is missing.')
     }
 
+    notify.success(props.mode === 'create' ? 'Product created successfully.' : 'Product updated successfully.')
     emit('update:open', false)
     emit('saved')
   } catch (error) {
-    errorMessage.value = getErrorMessage(error)
+    if (axios.isAxiosError(error) && error.response?.status === 422) {
+      errorMessage.value = getErrorMessage(error)
+    } else if (!(axios.isAxiosError(error) && error.response?.status === 401)) {
+      notify.error('Unable to save the product. Please try again.')
+    }
   } finally {
     isSubmitting.value = false
   }
@@ -295,7 +337,7 @@ watch(
 <template>
   <Dialog
     :open="open"
-    @update:open="!isSubmitting && emit('update:open', $event)"
+    @update:open="!isSubmitting && !isConfirming && emit('update:open', $event)"
   >
     <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-162.5">
       <DialogHeader>
@@ -505,8 +547,9 @@ watch(
             type="submit"
             class="gap-2"
             :disabled="isSubmitting"
+            :aria-busy="isSubmitting"
           >
-            <LoaderCircle v-if="isSubmitting" class="size-4 animate-spin" />
+            <LoaderCircle v-if="isSubmitting" class="size-4 animate-spin motion-reduce:animate-none" />
             <Save v-else-if="mode === 'edit'" class="size-4" />
             <Plus v-else class="size-4" />
             {{ isSubmitting ? 'Saving...' : mode === 'create' ? 'Create Product' : 'Save Changes' }}

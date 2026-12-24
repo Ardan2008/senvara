@@ -49,8 +49,8 @@ function statusClass(product: InventoryProduct) {
 }
 function errorText(error: unknown, fallback: string) {
   if (axios.isAxiosError(error)) {
-    if (error.response?.status === 401) return 'Your session has expired. Please sign in again.'
-    return error.response?.data?.message || fallback
+    if (error.response?.status === 401) return ''
+    return fallback
   }
   return 'An unexpected error occurred. Please try again.'
 }

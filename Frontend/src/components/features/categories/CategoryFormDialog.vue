@@ -25,6 +25,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { useConfirm } from "@/composables/useConfirm";
+import { useNotification } from "@/composables/useNotification";
 
 const props = withDefaults(
   defineProps<{
@@ -43,6 +45,9 @@ const emit = defineEmits<{
   saved: [];
 }>();
 
+const { confirm } = useConfirm();
+const notify = useNotification();
+
 const form = reactive({
   name: "",
   description: "",
@@ -51,6 +56,7 @@ const form = reactive({
 
 const isLoading = ref(false);
 const isSubmitting = ref(false);
+const isConfirming = ref(false);
 const errorMessage = ref("");
 const fieldErrors = ref<Record<string, string[]>>({});
 
@@ -74,7 +80,7 @@ function getFieldError(field: string): string {
 function getErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
     if (error.response?.status === 401) {
-      return "Your session has expired. Please sign in again.";
+      return "";
     }
 
     if (error.response?.status === 404) {
@@ -88,13 +94,10 @@ function getErrorMessage(error: unknown): string {
         fieldErrors.value = errors;
       }
 
-      return error.response.data?.message || "Please check your input.";
+      return "Please review the highlighted fields.";
     }
 
-    return (
-      error.response?.data?.message ||
-      `Unable to ${isEditMode() ? "update" : "create"} category. Please try again.`
-    );
+    return "Unable to load category information. Please try again.";
   }
 
   return "An unexpected error occurred. Please try again.";
@@ -137,7 +140,7 @@ async function loadCategory(): Promise<void> {
 }
 
 async function handleSubmit(): Promise<void> {
-  if (isLoading.value || isSubmitting.value) {
+  if (isLoading.value || isSubmitting.value || isConfirming.value) {
     return;
   }
 
@@ -164,6 +167,31 @@ async function handleSubmit(): Promise<void> {
     is_active: form.is_active,
   };
 
+  isConfirming.value = true;
+  let confirmed = false;
+
+  try {
+    confirmed = await confirm({
+      title: isEditMode() ? "Save category changes?" : "Create this category?",
+      description: isEditMode()
+        ? "Apply these changes to the category?"
+        : "Add this category to organize your products?",
+      confirmLabel: isEditMode() ? "Save changes" : "Create category",
+      cancelLabel: "Cancel",
+      summary: [
+        `Category: ${payload.name}`,
+        `Status: ${payload.is_active ? "Active" : "Inactive"}`,
+        ...(payload.description
+          ? [`Description: ${payload.description.length > 120 ? `${payload.description.slice(0, 117)}…` : payload.description}`]
+          : []),
+      ].join("\n"),
+    });
+  } finally {
+    isConfirming.value = false;
+  }
+
+  if (!confirmed) return;
+
   isSubmitting.value = true;
 
   try {
@@ -173,10 +201,15 @@ async function handleSubmit(): Promise<void> {
       await createCategory(payload);
     }
 
+    notify.success(isEditMode() ? "Category updated successfully." : "Category created successfully.");
     emit("update:open", false);
     emit("saved");
   } catch (error) {
-    errorMessage.value = getErrorMessage(error);
+    if (axios.isAxiosError(error) && error.response?.status === 422) {
+      errorMessage.value = getErrorMessage(error);
+    } else if (!(axios.isAxiosError(error) && error.response?.status === 401)) {
+      notify.error(`Unable to ${isEditMode() ? "save" : "create"} the category. Please try again.`);
+    }
   } finally {
     isSubmitting.value = false;
   }
@@ -202,7 +235,7 @@ watch(
 </script>
 
 <template>
-  <Dialog :open="open" @update:open="!isSubmitting && emit('update:open', $event)">
+  <Dialog :open="open" @update:open="!isSubmitting && !isConfirming && emit('update:open', $event)">
     <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-125">
       <DialogHeader>
         <DialogTitle class="text-xl text-[#172B67]">
@@ -311,10 +344,10 @@ watch(
             Cancel
           </Button>
 
-          <Button type="submit" :disabled="isSubmitting" class="gap-2">
+          <Button type="submit" :disabled="isSubmitting" :aria-busy="isSubmitting" class="gap-2">
             <LoaderCircle
               v-if="isSubmitting"
-              class="size-4 animate-spin"
+              class="size-4 animate-spin motion-reduce:animate-none"
             />
 
             {{

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import axios from 'axios'
 import {
   AlertCircle,
@@ -32,29 +32,22 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { useConfirm } from '@/composables/useConfirm'
+import { useNotification } from '@/composables/useNotification'
 
 type StatusFilter = 'all' | 'active' | 'inactive'
 
 const products = ref<Product[]>([])
+const { confirm } = useConfirm()
+const notify = useNotification()
 const searchQuery = ref('')
 const selectedStatus = ref<StatusFilter>('all')
 
 const isCreateDialogOpen = ref(false)
 const isEditDialogOpen = ref(false)
 const isDetailsDialogOpen = ref(false)
-const isDeleteDialogOpen = ref(false)
 
 const selectedProductId = ref<number | null>(null)
-const selectedProduct = ref<Product | null>(null)
 
 const currentPage = ref(1)
 const lastPage = ref(1)
@@ -63,14 +56,10 @@ const perPage = 15
 
 const isLoading = ref(false)
 const isDeleting = ref(false)
+const pendingDeleteId = ref<number | null>(null)
 
 const errorMessage = ref('')
-const deleteErrorMessage = ref('')
 let fetchVersion = 0
-
-const deleteProductName = computed(
-  () => selectedProduct.value?.name || 'this product',
-)
 
 function formatCurrency(value: string): string {
   return new Intl.NumberFormat('en-US', {
@@ -107,13 +96,10 @@ function getStockStatus(product: Product): {
 function getErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
     if (error.response?.status === 401) {
-      return 'Your session has expired. Please sign in again.'
+      return ''
     }
 
-    return (
-      error.response?.data?.message ||
-      'Unable to load products. Please try again.'
-    )
+    return 'Unable to load products. Please try again.'
   }
 
   return 'An unexpected error occurred. Please try again.'
@@ -210,25 +196,35 @@ function openEditDialog(product: Product): void {
   isEditDialogOpen.value = true
 }
 
-function openDeleteDialog(product: Product): void {
-  selectedProduct.value = product
-  deleteErrorMessage.value = ''
-  isDeleteDialogOpen.value = true
-}
-
-async function handleProductDeleted(): Promise<void> {
-  if (!selectedProduct.value || isDeleting.value) {
+async function openDeleteDialog(product: Product): Promise<void> {
+  if (pendingDeleteId.value !== null || isDeleting.value) {
     return
   }
 
-  isDeleting.value = true
-  deleteErrorMessage.value = ''
+  pendingDeleteId.value = product.id
 
   try {
-    await deleteProduct(selectedProduct.value.id)
+    const confirmed = await confirm({
+      title: 'Delete this product?',
+      description: 'This will remove the product from your workspace. This action cannot be undone.',
+      confirmLabel: 'Delete product',
+      cancelLabel: 'Cancel',
+      variant: 'destructive',
+      summary: [
+        `Product: ${product.name}`,
+        `SKU: ${product.sku}`,
+        `Category: ${product.category?.name || 'Uncategorized'}`,
+        `Selling price: ${formatCurrency(product.selling_price)}`,
+        `Current stock: ${product.stock.toLocaleString('en-US')} ${product.unit}`,
+      ].join('\n'),
+    })
 
-    isDeleteDialogOpen.value = false
-    selectedProduct.value = null
+    if (!confirmed) return
+
+    isDeleting.value = true
+    await deleteProduct(product.id)
+
+    notify.success('Product deleted successfully.')
 
     const nextPage =
       products.value.length === 1 && currentPage.value > 1
@@ -237,24 +233,16 @@ async function handleProductDeleted(): Promise<void> {
 
     await fetchProducts(nextPage)
   } catch (error) {
-    if (axios.isAxiosError(error)) {
-      if (error.response?.status === 401) {
-        deleteErrorMessage.value =
-          'Your session has expired. Please sign in again.'
-      } else if (error.response?.status === 404) {
-        deleteErrorMessage.value =
-          'This product could not be found. It may have already been deleted.'
-      } else {
-        deleteErrorMessage.value =
-          error.response?.data?.message ||
-          'Unable to delete this product. Please try again.'
-      }
+    if (axios.isAxiosError(error) && error.response?.status === 401) return
+
+    if (axios.isAxiosError(error) && error.response?.status === 404) {
+      notify.error('This product could not be found. It may already have been deleted.')
     } else {
-      deleteErrorMessage.value =
-        'An unexpected error occurred. Please try again.'
+      notify.error('Unable to delete this product. Please try again.')
     }
   } finally {
     isDeleting.value = false
+    pendingDeleteId.value = null
   }
 }
 
@@ -318,80 +306,6 @@ onMounted(() => {
       v-model:open="isDetailsDialogOpen"
       :product-id="selectedProductId"
     />
-
-    <!-- Delete Confirmation Dialog -->
-    <Dialog
-      :open="isDeleteDialogOpen"
-      @update:open="(value) => {
-        if (!isDeleting) {
-          isDeleteDialogOpen = value
-          if (!value) deleteErrorMessage = ''
-        }
-      }"
-    >
-      <DialogContent class="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle class="flex items-center gap-2 text-[#172B67]">
-            <Trash2 class="size-5 text-red-600" />
-            Delete Product
-          </DialogTitle>
-
-          <DialogDescription>
-            Are you sure you want to delete this product?
-          </DialogDescription>
-        </DialogHeader>
-
-        <div class="space-y-3">
-          <div class="rounded-lg border border-red-100 bg-red-50 p-4">
-            <p class="font-semibold text-red-800">
-              {{ deleteProductName }}
-            </p>
-
-            <p class="mt-1 text-sm text-red-700">
-              This action may permanently remove this product from your inventory.
-            </p>
-          </div>
-
-          <Alert v-if="deleteErrorMessage" variant="destructive">
-            <AlertCircle class="size-4" />
-
-            <AlertTitle>Unable to Delete Product</AlertTitle>
-
-            <AlertDescription>
-              {{ deleteErrorMessage }}
-            </AlertDescription>
-          </Alert>
-        </div>
-
-        <DialogFooter class="gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            :disabled="isDeleting"
-            @click="isDeleteDialogOpen = false"
-          >
-            Cancel
-          </Button>
-
-          <Button
-            type="button"
-            variant="destructive"
-            class="gap-2"
-            :disabled="isDeleting"
-            @click="handleProductDeleted"
-          >
-            <LoaderCircle
-              v-if="isDeleting"
-              class="size-4 animate-spin"
-            />
-
-            <Trash2 v-else class="size-4" />
-
-            {{ isDeleting ? 'Deleting...' : 'Delete Product' }}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
 
     <!-- Product Summary -->
     <Card class="border-blue-100 shadow-sm">
@@ -659,13 +573,17 @@ onMounted(() => {
               </Button>
 
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 class="gap-1.5 border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+                :disabled="isDeleting"
+                :aria-busy="isDeleting && pendingDeleteId === product.id"
                 @click="openDeleteDialog(product)"
               >
-                <Trash2 class="size-4" />
-                Delete
+                <LoaderCircle v-if="isDeleting && pendingDeleteId === product.id" class="size-4 animate-spin motion-reduce:animate-none" />
+                <Trash2 v-else class="size-4" />
+                {{ isDeleting && pendingDeleteId === product.id ? 'Deleting…' : 'Delete' }}
               </Button>
             </div>
           </CardContent>
