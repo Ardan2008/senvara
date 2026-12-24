@@ -116,20 +116,60 @@ class AIControllerTest extends TestCase
         }
     }
 
-    public function test_ai_message_accepts_2000_characters_and_rejects_2001(): void
+    public function test_ai_chat_accepts_and_persists_long_multiline_messages(): void
     {
         $user = User::factory()->create();
+        $message = rtrim(str_repeat("A long prompt line with saved context.\n", 3000));
         $this->mock(GeminiService::class, function ($mock) {
             $mock->shouldReceive('generateContent')->once()->andReturn('Jawaban tersedia.');
         });
 
-        $this->actingAsOwner($user)->postJson('/api/ai/chat', [
-            'message' => str_repeat('a', 2000),
+        $response = $this->actingAsOwner($user)->postJson('/api/ai/chat', [
+            'message' => $message,
         ])->assertOk();
 
-        $this->actingAsOwner($user)->postJson('/api/ai/chat', [
-            'message' => str_repeat('a', 2001),
-        ])->assertUnprocessable()->assertJsonValidationErrors('message');
+        $messageId = $response->json('data.user_message_id');
+        $this->assertSame($message, DB::table('ai_messages')->where('id', $messageId)->value('content'));
+
+        $this->actingAsOwner($user)
+            ->getJson('/api/ai/conversations/'.$response->json('data.conversation_id'))
+            ->assertOk()
+            ->assertJsonPath('data.messages.0.content', $message);
+    }
+
+    public function test_oversized_ai_chat_message_is_not_truncated_and_returns_a_safe_size_error(): void
+    {
+        $user = User::factory()->create();
+        $message = rtrim(str_repeat('large prompt content ', 15000));
+        config(['services.gemini.api_key' => 'test-only-key', 'services.gemini.model' => 'test-model']);
+        Http::fake();
+
+        $response = $this->actingAsOwner($user)->postJson('/api/ai/chat', [
+            'message' => $message,
+        ])->assertStatus(413)
+            ->assertJsonPath('message', 'The AI service could not process this prompt. Try shortening it or starting a new chat, then try again.');
+
+        $messageId = $response->json('data.user_message_id');
+        $this->assertSame($message, DB::table('ai_messages')->where('id', $messageId)->value('content'));
+        $this->assertStringNotContainsString($message, $response->getContent());
+        Http::assertNothingSent();
+    }
+
+    public function test_provider_prompt_limit_response_uses_the_safe_size_error(): void
+    {
+        $user = User::factory()->create();
+        $this->mock(GeminiService::class, function ($mock) {
+            $mock->shouldReceive('generateContent')->once()->andThrow(
+                new GeminiRequestException('Private provider response details.', 'provider_http_error', 400)
+            );
+        });
+
+        $response = $this->actingAsOwner($user)
+            ->postJson('/api/ai/chat', ['message' => 'A long request that the provider rejects.'])
+            ->assertStatus(413)
+            ->assertJsonPath('message', 'The AI service could not process this prompt. Try shortening it or starting a new chat, then try again.');
+
+        $this->assertStringNotContainsString('Private provider response details.', $response->getContent());
     }
 
     public function test_unrecognized_conversation_history_is_not_forwarded_to_gemini(): void

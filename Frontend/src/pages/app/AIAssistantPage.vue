@@ -112,11 +112,11 @@ const showReadOnlyBanner = computed(() => {
 
   return firstReplyFailedWithoutSaving
 })
-const canSend = computed(() => draft.value.trim().length > 0 && draft.value.trim().length <= 2000 && !isCurrentThreadPending.value && !editingMessageId.value)
+const canSend = computed(() => draft.value.trim().length > 0 && !isCurrentThreadPending.value && !editingMessageId.value)
 const canSendEditedMessage = computed(() => {
   const original = editingMessage.value?.text
   const updated = editingDraft.value.trim()
-  return Boolean(original !== undefined && updated && updated.length <= 2000 && updated !== original && !editPending.value && !isConfirmingEdit.value && !isCurrentThreadPending.value)
+  return Boolean(original !== undefined && updated && updated !== original && !editPending.value && !isConfirmingEdit.value && !isCurrentThreadPending.value)
 })
 const canSaveRename = computed(() => renameTitle.value.trim().length > 0 && renameTitle.value.trim().length <= 100 && !renameLoading.value)
 const examples = [
@@ -130,6 +130,9 @@ const examples = [
 watch(() => [activeThreadKey.value, currentMessages.value.length], async () => {
   await nextTick()
   if (conversationElement.value) conversationElement.value.scrollTop = conversationElement.value.scrollHeight
+})
+watch(draft, () => {
+  void nextTick(resizeComposerTextarea)
 })
 watch(searchQuery, (value) => {
   if (!searchOpen.value) return
@@ -166,6 +169,7 @@ function getErrorMessage(error: unknown) {
     }
     if (error.response?.status === 401) return ''
     if (error.response?.status === 429) return 'The assistant is receiving too many requests. Please wait a moment and retry.'
+    if (error.response?.status === 413) return 'The AI service could not process this prompt. Try shortening it or starting a new chat, then try again.'
     if (error.response?.status === 503) {
       return `The assistant could not complete this request. Please retry. Request ID: ${requestError.requestId || 'unavailable'}.`
     }
@@ -436,6 +440,13 @@ function resizeEditingTextarea() {
   textarea.style.height = `${Math.max(textarea.scrollHeight, 88)}px`
 }
 
+function resizeComposerTextarea() {
+  const textarea = document.getElementById('ai-message') as HTMLTextAreaElement | null
+  if (!textarea) return
+  textarea.style.height = 'auto'
+  textarea.style.height = `${textarea.scrollHeight}px`
+}
+
 async function startMessageEdit(message: ChatMessage) {
   if (!canEditMessage(message) || editingMessageId.value || editPending.value) return
   editingMessageId.value = message.id
@@ -503,7 +514,7 @@ async function sendEditedMessage(discardSubsequent = false) {
   if (
     !message || message.databaseId === undefined || !threadKey || conversationId === null ||
     editPending.value || isConfirmingEdit.value || isCurrentThreadPending.value || !editRequestId.value ||
-    !editedText || editedText.length > 2000 || editedText === message.text
+    !editedText || editedText === message.text
   ) return
 
   if (hasSubsequentTurns(message) && !discardSubsequent) {
@@ -683,7 +694,7 @@ async function sendMessage(prompt?: string) {
   const key = existingKey || `draft:${newUuid()}`
   if (pendingThreads.has(key)) return
   const text = (prompt ?? draft.value).trim()
-  if (text.length === 0 || text.length > 2000) return
+  if (text.length === 0) return
   if (prompt === undefined) draft.value = ''
   if (!messagesByThread.has(key)) messagesByThread.set(key, [])
   activeThreadKey.value = key
@@ -776,7 +787,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="flex h-[calc(100dvh-6.75rem)] min-h-[17rem] min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm sm:h-[calc(100dvh-7.75rem)] lg:h-[calc(100dvh-8.75rem)]">
+  <div class="flex h-[calc(100dvh-6.75rem)] min-h-0 min-w-0 rounded-xl border border-slate-200 bg-white shadow-sm sm:h-[calc(100dvh-7.75rem)] lg:h-[calc(100dvh-8.75rem)]">
     <section class="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="AI Assistant chat">
       <header class="flex min-h-16 shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-3 sm:px-5">
         <div class="flex min-w-0 items-center gap-3">
@@ -806,7 +817,7 @@ onMounted(() => {
             <div class="max-w-[88%] space-y-2 sm:max-w-[78%]">
               <div class="rounded-2xl px-4 py-3 text-sm leading-6" :class="message.role === 'owner' ? 'rounded-tr-sm bg-[#2457B8] text-white' : 'rounded-tl-sm border border-slate-200 bg-slate-50 text-slate-700'">
                 <div v-if="message.role === 'owner' && editingMessageId === message.id" class="min-w-[min(72vw,20rem)] space-y-2">
-                  <Textarea v-model="editingDraft" data-ai-edit-textarea maxlength="2000" aria-label="Edit message" class="max-h-[60vh] min-h-22 resize-none border-white/30 bg-white text-slate-900 focus-visible:ring-white/70" @input="resizeEditingTextarea" @keydown="onEditKeydown" />
+                  <Textarea v-model="editingDraft" data-ai-edit-textarea aria-label="Edit message" class="max-h-[60vh] min-h-22 resize-none border-white/30 bg-white text-slate-900 focus-visible:ring-white/70" @input="resizeEditingTextarea" @keydown="onEditKeydown" />
                   <p v-if="editError" class="whitespace-pre-wrap text-xs leading-5 text-red-100" role="alert">{{ editError }}</p>
                   <div class="flex justify-end gap-2">
                     <Button type="button" variant="ghost" size="sm" class="min-h-9 text-white hover:bg-white/15 hover:text-white" :disabled="editPending" @click="cancelMessageEdit">Cancel</Button>
@@ -832,7 +843,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <CardContent class="w-full min-w-0 shrink-0 border-t border-slate-100 p-3 sm:p-4"><form class="mx-auto flex w-full min-w-0 max-w-3xl items-end gap-2 sm:gap-3" @submit.prevent="sendMessage()"><label class="sr-only" for="ai-message">Message</label><Textarea id="ai-message" v-model="draft" class="max-h-40 min-h-12 min-w-0 flex-1 resize-y text-sm" placeholder="Ask about your business..." maxlength="2000" @keydown="handleKeydown" /><Button type="submit" size="icon" class="size-12 shrink-0" :disabled="!canSend" aria-label="Send message"><LoaderCircle v-if="isCurrentThreadPending" class="size-4 animate-spin" /><Send v-else class="size-4" /></Button></form><div class="mx-auto mt-2 flex w-full max-w-3xl flex-wrap justify-between gap-x-3 gap-y-1 px-1 text-[11px] text-slate-400"><span>Enter to send · Shift+Enter for a new line</span><span>{{ draft.length }}/2000 · Earlier turns are included when editing a message.</span></div></CardContent>
+      <CardContent class="w-full min-w-0 shrink-0 border-t border-slate-100 p-3 sm:p-4"><form class="mx-auto flex w-full min-w-0 max-w-3xl items-end gap-2 sm:gap-3" @submit.prevent="sendMessage()"><label class="sr-only" for="ai-message">Message</label><Textarea id="ai-message" v-model="draft" rows="1" class="min-h-12 min-w-0 flex-1 resize-none overflow-y-hidden text-sm" placeholder="Ask about your business..." @keydown="handleKeydown" /><Button type="submit" size="icon" class="size-12 shrink-0" :disabled="!canSend" aria-label="Send message"><LoaderCircle v-if="isCurrentThreadPending" class="size-4 animate-spin" /><Send v-else class="size-4" /></Button></form><div class="mx-auto mt-2 flex w-full max-w-3xl flex-wrap justify-between gap-x-3 gap-y-1 px-1 text-[11px] text-slate-400"><span>Enter to send · Shift+Enter for a new line</span></div></CardContent>
     </section>
 
     <div class="hidden h-full min-h-0 shrink-0 xl:block"><ConversationSidebar :expanded="sidebarExpanded" :conversations="conversations" :active-conversation-id="activeConversationId" :is-loading="conversationsLoading" :error-message="conversationsError" @toggle="sidebarExpanded = !sidebarExpanded" @new-chat="startNewChat" @search="openSearch" @select="onSidebarSelect" @pin="toggleConversationPin" @rename="openRenameDialog" @share="openShareDialog" @copy-link="copyConversationLink" @delete="openDeleteDialog" /></div>

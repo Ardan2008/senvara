@@ -240,10 +240,37 @@ class AIConversationTest extends TestCase
         $this->actingAsOwner($owner)->postJson($base.$ownerMessage->id.'/edit', [
             ...$payload, 'message' => '   ',
         ])->assertUnprocessable()->assertJsonValidationErrors('message');
-        $this->actingAsOwner($owner)->postJson($base.$ownerMessage->id.'/edit', [
-            ...$payload, 'message' => str_repeat('x', 2001),
-        ])->assertUnprocessable()->assertJsonValidationErrors('message');
         $this->assertSame('Original', $ownerMessage->fresh()->content);
+    }
+
+    public function test_owner_can_edit_and_retrieve_a_long_multiline_message(): void
+    {
+        $owner = User::factory()->create();
+        $conversation = $owner->aiConversations()->create(['title' => 'Long message']);
+        $ownerMessage = $conversation->messages()->create(['role' => 'owner', 'content' => 'Original']);
+        $conversation->messages()->create([
+            'role' => 'assistant',
+            'content' => 'Original reply.',
+            'reply_to_id' => $ownerMessage->id,
+        ]);
+        $message = rtrim(str_repeat("Edited multiline message content.\n", 3000));
+        $this->mock(GeminiService::class, function ($mock) {
+            $mock->shouldReceive('generateContent')->once()->andReturn('Updated reply.');
+        });
+
+        $response = $this->actingAsOwner($owner)->postJson(
+            '/api/ai/conversations/'.$conversation->id.'/messages/'.$ownerMessage->id.'/edit',
+            [
+                'message' => $message,
+                'edit_request_id' => '314a05dd-b329-471c-9675-0a76641bd907',
+                'discard_subsequent' => false,
+            ]
+        )->assertOk();
+
+        $this->assertSame($message, $ownerMessage->fresh()->content);
+        $this->actingAsOwner($owner)->getJson('/api/ai/conversations/'.$conversation->id)
+            ->assertOk()
+            ->assertJsonPath('data.messages.0.content', $message);
     }
 
     public function test_editing_an_older_message_requires_confirmation_and_uses_only_preceding_context(): void

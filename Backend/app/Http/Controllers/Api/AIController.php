@@ -56,7 +56,7 @@ class AIController extends Controller
         }
 
         $validator = Validator::make($request->all(), [
-            'message' => ['required', 'string', 'min:1', 'max:2000'],
+            'message' => ['required', 'string', 'min:1'],
             'conversation_id' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'client_message_id' => ['sometimes', 'nullable', 'uuid'],
         ]);
@@ -155,6 +155,14 @@ class AIController extends Controller
                 'data' => $this->failedChatData($conversation, $ownerMessage, $clientMessageId),
             ], 404), $requestId, $requestStartedAt, 404, 'failed', $exception);
         } catch (Throwable $exception) {
+            if ($this->isPromptSizeFailure($exception)) {
+                return $this->completeRequest(response()->json([
+                    'status' => 'error',
+                    'message' => 'The AI service could not process this prompt. Try shortening it or starting a new chat, then try again.',
+                    'data' => $this->failedChatData($conversation, $ownerMessage, $clientMessageId),
+                ], 413), $requestId, $requestStartedAt, 413, 'failed', $exception);
+            }
+
             Log::warning('AI chat request failed.', [
                 'request_id' => $requestId,
                 'exception' => $exception::class,
@@ -197,7 +205,7 @@ class AIController extends Controller
         }
 
         $validator = Validator::make($request->all(), [
-            'message' => ['required', 'string', 'min:1', 'max:2000'],
+            'message' => ['required', 'string', 'min:1'],
             'edit_request_id' => ['required', 'uuid'],
             'discard_subsequent' => ['required', 'boolean'],
         ]);
@@ -396,6 +404,13 @@ class AIController extends Controller
 
             return $this->completeRequest(response()->json($apiResponse), $requestId, $requestStartedAt, 200, 'succeeded');
         } catch (Throwable $exception) {
+            if ($this->isPromptSizeFailure($exception)) {
+                return $this->completeRequest(response()->json([
+                    'status' => 'error',
+                    'message' => 'The AI service could not process this prompt. Try shortening it or starting a new chat, then try again.',
+                ], 413), $requestId, $requestStartedAt, 413, 'failed', $exception);
+            }
+
             Log::warning('AI message edit failed.', [
                 'request_id' => $requestId,
                 'exception' => $exception::class,
@@ -832,6 +847,15 @@ class AIController extends Controller
     private function durationMilliseconds(int $startedAt): float
     {
         return round((hrtime(true) - $startedAt) / 1_000_000, 2);
+    }
+
+    private function isPromptSizeFailure(Throwable $exception): bool
+    {
+        return $exception instanceof GeminiRequestException
+            && (
+                $exception->failureCategory === 'prompt_too_large'
+                || in_array($exception->providerHttpStatus, [400, 413], true)
+            );
     }
 
     private function failureCategory(Throwable $exception, ?string $stage = null): string
