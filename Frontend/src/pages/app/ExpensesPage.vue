@@ -11,8 +11,12 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { useConfirm } from '@/composables/useConfirm'
+import { useNotification } from '@/composables/useNotification'
 
 const expenses = ref<Expense[]>([])
+const { confirm } = useConfirm()
+const notify = useNotification()
 const search = ref('')
 const categoryFilter = ref('')
 const startDate = ref('')
@@ -27,6 +31,7 @@ let fetchVersion = 0
 const formOpen = ref(false)
 const editingId = ref<number | null>(null)
 const isSaving = ref(false)
+const isConfirming = ref(false)
 const formError = ref('')
 const form = reactive({ name: '', category: '', description: '', amount: '', expense_date: new Date().toISOString().slice(0, 10), payment_method: '', receipt_image: '' })
 const formValid = computed(() => form.name.trim().length > 0 && form.name.trim().length <= 150 && form.category.trim().length > 0 && form.category.trim().length <= 100 && Number.isFinite(Number(form.amount)) && Number(form.amount) > 0 && /^\d+(\.\d{1,2})?$/.test(form.amount) && Boolean(form.expense_date) && form.description.length <= 16000 && form.payment_method.length <= 50 && form.receipt_image.length <= 255)
@@ -36,10 +41,8 @@ const detail = ref<Expense | null>(null)
 const detailLoading = ref(false)
 const detailError = ref('')
 let detailVersion = 0
-const deleteOpen = ref(false)
-const deletingExpense = ref<Expense | null>(null)
 const isDeleting = ref(false)
-const deleteError = ref('')
+const pendingDeleteId = ref<number | null>(null)
 
 function money(value: string | number) {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'IDR', maximumFractionDigits: 2 }).format(Number(value) || 0)
@@ -53,9 +56,10 @@ function errorText(error: unknown, fallback: string) {
     const data = error.response?.data
     const errors = data?.errors as Record<string, string[]> | undefined
     const first = errors ? Object.values(errors).flat()[0] : undefined
-    if (error.response?.status === 401) return 'Your session has expired. Please sign in again.'
+    if (error.response?.status === 401) return ''
     if (error.response?.status === 404) return 'This expense could not be found. Refresh the list and try again.'
-    return first || data?.message || fallback
+    if (error.response?.status === 422) return first || 'Please review the expense details and try again.'
+    return fallback
   }
   return 'An unexpected error occurred. Please try again.'
 }
@@ -121,9 +125,14 @@ function openEdit(expense: Expense) {
   formOpen.value = true
 }
 async function submitForm() {
-  if (!formValid.value || isSaving.value) return
-  isSaving.value = true
+  if (isConfirming.value || isSaving.value) return
   formError.value = ''
+
+  if (!formValid.value) {
+    formError.value = 'Please review the expense details before saving.'
+    return
+  }
+
   const payload: ExpensePayload = {
     name: form.name.trim(),
     category: form.category.trim(),
@@ -133,14 +142,48 @@ async function submitForm() {
     payment_method: form.payment_method.trim() || null,
     receipt_image: form.receipt_image.trim() || null,
   }
+
+  const isEdit = editingId.value !== null
+  isConfirming.value = true
+  let confirmed = false
+
   try {
-    if (editingId.value !== null) await updateExpense(editingId.value, payload)
+    confirmed = await confirm({
+      title: isEdit ? 'Save expense changes?' : 'Create this expense?',
+      description: isEdit
+        ? 'Apply these changes to the expense record?'
+        : 'Add this expense to your business records?',
+      confirmLabel: isEdit ? 'Save changes' : 'Create expense',
+      cancelLabel: 'Cancel',
+      summary: [
+        `Expense: ${payload.name}`,
+        `Category: ${payload.category}`,
+        `Amount: ${money(payload.amount)}`,
+        `Date: ${formatDate(payload.expense_date)}`,
+        `Payment method: ${payload.payment_method || 'Not specified'}`,
+      ].join('\n'),
+    })
+  } finally {
+    isConfirming.value = false
+  }
+
+  if (!confirmed) return
+
+  isSaving.value = true
+  try {
+    if (isEdit && editingId.value !== null) await updateExpense(editingId.value, payload)
     else await createExpense(payload)
+    notify.success(isEdit ? 'Expense updated successfully.' : 'Expense added successfully.')
     formOpen.value = false
-    await fetchExpenses(editingId.value === null ? 1 : currentPage.value)
+    await fetchExpenses(isEdit ? currentPage.value : 1)
     if (detail.value && editingId.value === detail.value.id) await loadDetail(detail.value.id)
   } catch (error) {
-    formError.value = errorText(error, `Unable to ${editingId.value === null ? 'create' : 'update'} this expense. Please try again.`)
+    if (axios.isAxiosError(error) && error.response?.status === 401) return
+    if (axios.isAxiosError(error) && error.response?.status === 422) {
+      formError.value = errorText(error, 'Please review the expense details and try again.')
+    } else {
+      notify.error(`Unable to ${isEdit ? 'save' : 'add'} this expense. Please try again.`)
+    }
   } finally { isSaving.value = false }
 }
 async function loadDetail(id: number) {
@@ -164,28 +207,45 @@ function editFromDetails() {
   openEdit(detail.value)
   detailOpen.value = false
 }
-function confirmDelete(expense: Expense) {
-  deletingExpense.value = expense
-  deleteError.value = ''
-  deleteOpen.value = true
-}
-async function handleDelete() {
-  if (!deletingExpense.value || isDeleting.value) return
-  isDeleting.value = true
-  deleteError.value = ''
+async function confirmDelete(expense: Expense) {
+  if (pendingDeleteId.value !== null || isDeleting.value) return
+
+  pendingDeleteId.value = expense.id
   try {
-    await deleteExpense(deletingExpense.value.id)
-    if (detail.value?.id === deletingExpense.value.id) {
+    const confirmed = await confirm({
+      title: 'Delete this expense?',
+      description: 'This will permanently delete the expense record. This action cannot be undone.',
+      confirmLabel: 'Delete expense',
+      cancelLabel: 'Cancel',
+      variant: 'destructive',
+      summary: [
+        `Expense: ${expense.name}`,
+        `Category: ${expense.category}`,
+        `Amount: ${money(expense.amount)}`,
+        `Date: ${formatDate(expense.expense_date)}`,
+        `Payment method: ${expense.payment_method || 'Not specified'}`,
+      ].join('\n'),
+    })
+
+    if (!confirmed) return
+
+    isDeleting.value = true
+    await deleteExpense(expense.id)
+    notify.success('Expense deleted successfully.')
+
+    if (detail.value?.id === expense.id) {
       detailOpen.value = false
       detail.value = null
     }
-    deleteOpen.value = false
     const page = expenses.value.length === 1 && currentPage.value > 1 ? currentPage.value - 1 : currentPage.value
-    deletingExpense.value = null
     await fetchExpenses(page)
   } catch (error) {
-    deleteError.value = errorText(error, 'Unable to delete this expense. Please try again.')
-  } finally { isDeleting.value = false }
+    if (axios.isAxiosError(error) && error.response?.status === 401) return
+    notify.error(errorText(error, 'Unable to delete this expense. Please try again.'))
+  } finally {
+    isDeleting.value = false
+    pendingDeleteId.value = null
+  }
 }
 onMounted(() => { fetchExpenses() })
 </script>
@@ -210,12 +270,12 @@ onMounted(() => { fetchExpenses() })
     <template v-else>
       <div class="grid gap-3"><Card v-for="expense in expenses" :key="expense.id" class="transition-shadow hover:shadow-sm"><CardContent class="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
         <div class="min-w-0"><div class="flex flex-wrap items-center gap-2"><p class="font-semibold text-[#172B67]">{{ expense.name }}</p><Badge variant="outline">{{ expense.category }}</Badge></div><p class="mt-1 line-clamp-2 text-sm text-slate-500">{{ expense.description || 'No description' }}</p><p class="mt-1 text-xs text-slate-500">{{ formatDate(expense.expense_date) }}<span v-if="expense.payment_method"> · {{ expense.payment_method }}</span></p></div>
-        <div class="flex items-center justify-between gap-3 sm:justify-end"><p class="font-bold text-[#172B67]">{{ money(expense.amount) }}</p><div class="flex gap-1"><Button variant="outline" size="icon" :aria-label="`View ${expense.name}`" @click="openDetails(expense)"><Eye class="size-4" /></Button><Button variant="outline" size="icon" :aria-label="`Edit ${expense.name}`" @click="openEdit(expense)"><Pencil class="size-4" /></Button><Button variant="outline" size="icon" class="border-red-200 text-red-600 hover:bg-red-50" :aria-label="`Delete ${expense.name}`" @click="confirmDelete(expense)"><Trash2 class="size-4" /></Button></div></div>
+        <div class="flex items-center justify-between gap-3 sm:justify-end"><p class="font-bold text-[#172B67]">{{ money(expense.amount) }}</p><div class="flex gap-1"><Button type="button" variant="outline" size="icon" :aria-label="`View ${expense.name}`" @click="openDetails(expense)"><Eye class="size-4" /></Button><Button type="button" variant="outline" size="icon" :aria-label="`Edit ${expense.name}`" @click="openEdit(expense)"><Pencil class="size-4" /></Button><Button type="button" variant="outline" size="icon" class="border-red-200 text-red-600 hover:bg-red-50" :aria-label="isDeleting && pendingDeleteId === expense.id ? `Deleting ${expense.name}` : `Delete ${expense.name}`" :aria-busy="isDeleting && pendingDeleteId === expense.id" :disabled="isDeleting" @click="confirmDelete(expense)"><LoaderCircle v-if="isDeleting && pendingDeleteId === expense.id" class="size-4 animate-spin motion-reduce:animate-none" /><Trash2 v-else class="size-4" /></Button></div></div>
       </CardContent></Card></div>
       <div class="flex flex-col gap-3 border-t border-slate-200 pt-5 sm:flex-row sm:items-center sm:justify-between"><p class="text-sm text-slate-500">Page {{ currentPage }} of {{ lastPage }} · {{ totalExpenses.toLocaleString('en-US') }} expenses</p><div class="flex gap-2"><Button variant="outline" size="sm" :disabled="currentPage <= 1 || isLoading" @click="fetchExpenses(currentPage - 1)"><ChevronLeft class="mr-1 size-4" /> Previous</Button><Button variant="outline" size="sm" :disabled="currentPage >= lastPage || isLoading" @click="fetchExpenses(currentPage + 1)">Next <ChevronRight class="ml-1 size-4" /></Button></div></div>
     </template>
 
-    <Dialog v-model:open="formOpen"><DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-xl"><DialogHeader><DialogTitle>{{ editingId === null ? 'Add Expense' : 'Edit Expense' }}</DialogTitle><DialogDescription>{{ editingId === null ? 'Enter the expense details.' : 'Update the expense details.' }}</DialogDescription></DialogHeader>
+    <Dialog :open="formOpen" @update:open="!isSaving && !isConfirming && (formOpen = $event)"><DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-xl"><DialogHeader><DialogTitle>{{ editingId === null ? 'Add Expense' : 'Edit Expense' }}</DialogTitle><DialogDescription>{{ editingId === null ? 'Enter the expense details.' : 'Update the expense details.' }}</DialogDescription></DialogHeader>
       <Alert v-if="formError" variant="destructive"><AlertCircle class="size-4" /><AlertTitle>Unable to save expense</AlertTitle><AlertDescription>{{ formError }}</AlertDescription></Alert>
       <form id="expense-form" class="grid gap-4 sm:grid-cols-2" @submit.prevent="submitForm">
         <div><label for="expense-name" class="mb-1.5 block text-sm font-medium">Name</label><Input id="expense-name" v-model="form.name" maxlength="150" required /></div>
@@ -225,7 +285,7 @@ onMounted(() => { fetchExpenses() })
         <div><label for="expense-payment" class="mb-1.5 block text-sm font-medium">Payment method (optional)</label><Input id="expense-payment" v-model="form.payment_method" maxlength="50" /></div>
         <div><label for="expense-receipt" class="mb-1.5 block text-sm font-medium">Receipt reference (optional)</label><Input id="expense-receipt" v-model="form.receipt_image" maxlength="255" placeholder="Receipt URL or reference" /></div>
         <div class="sm:col-span-2"><label for="expense-description" class="mb-1.5 block text-sm font-medium">Description (optional)</label><Textarea id="expense-description" v-model="form.description" maxlength="16000" /></div>
-      </form><DialogFooter><Button type="button" variant="outline" :disabled="isSaving" @click="formOpen = false">Cancel</Button><Button type="submit" form="expense-form" :disabled="!formValid || isSaving"><LoaderCircle v-if="isSaving" class="mr-2 size-4 animate-spin" />{{ isSaving ? 'Saving...' : 'Save Expense' }}</Button></DialogFooter>
+      </form><DialogFooter><Button type="button" variant="outline" :disabled="isSaving || isConfirming" @click="formOpen = false">Cancel</Button><Button type="submit" form="expense-form" :disabled="!formValid || isSaving" :aria-busy="isSaving"><LoaderCircle v-if="isSaving" class="mr-2 size-4 animate-spin motion-reduce:animate-none" />{{ isSaving ? 'Saving...' : 'Save Expense' }}</Button></DialogFooter>
     </DialogContent></Dialog>
 
     <Dialog v-model:open="detailOpen"><DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-lg"><DialogHeader><DialogTitle>Expense Details</DialogTitle><DialogDescription>Expense information returned by the API.</DialogDescription></DialogHeader>
@@ -235,6 +295,5 @@ onMounted(() => { fetchExpenses() })
       <DialogFooter><Button v-if="detail" variant="outline" class="gap-2" @click="editFromDetails"><Pencil class="size-4" /> Edit</Button><Button variant="outline" @click="detailOpen = false">Close</Button></DialogFooter>
     </DialogContent></Dialog>
 
-    <Dialog v-model:open="deleteOpen"><DialogContent class="sm:max-w-md"><DialogHeader><DialogTitle>Delete expense?</DialogTitle><DialogDescription>This will permanently delete “{{ deletingExpense?.name }}”.</DialogDescription></DialogHeader><Alert v-if="deleteError" variant="destructive"><AlertCircle class="size-4" /><AlertTitle>Unable to delete expense</AlertTitle><AlertDescription>{{ deleteError }}</AlertDescription></Alert><DialogFooter><Button variant="outline" :disabled="isDeleting" @click="deleteOpen = false">Cancel</Button><Button variant="destructive" :disabled="isDeleting" @click="handleDelete"><LoaderCircle v-if="isDeleting" class="mr-2 size-4 animate-spin" />{{ isDeleting ? 'Deleting...' : 'Delete Expense' }}</Button></DialogFooter></DialogContent></Dialog>
   </div>
 </template>

@@ -12,8 +12,12 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { useConfirm } from '@/composables/useConfirm'
+import { useNotification } from '@/composables/useNotification'
 
 const sales = ref<Sale[]>([])
+const { confirm } = useConfirm()
+const notify = useNotification()
 const search = ref('')
 const currentPage = ref(1)
 const lastPage = ref(1)
@@ -31,6 +35,7 @@ const discount = ref('0')
 const notes = ref('')
 const createError = ref('')
 const isSaving = ref(false)
+const isConfirming = ref(false)
 const detailOpen = ref(false)
 const detail = ref<Sale | null>(null)
 const detailLoading = ref(false)
@@ -54,8 +59,9 @@ function errorText(error: unknown, fallback: string) {
     const data = error.response?.data
     const errors = data?.errors as Record<string, string[]> | undefined
     const first = errors ? Object.values(errors).flat()[0] : undefined
-    if (error.response?.status === 401) return 'Your session has expired. Please sign in again.'
-    return first || data?.message || fallback
+    if (error.response?.status === 401) return ''
+    if (error.response?.status === 422) return first || 'Please review the sale details and try again.'
+    return fallback
   }
   return 'An unexpected error occurred. Please try again.'
 }
@@ -103,20 +109,58 @@ function addProduct() {
 }
 function removeProduct(id: number) { selected.value = selected.value.filter(row => row.product.id !== id) }
 async function submitSale() {
-  if (!formValid.value || isSaving.value) return
-  isSaving.value = true
+  if (isConfirming.value || isSaving.value) return
   createError.value = ''
+
+  if (!formValid.value) {
+    createError.value = 'Please review the selected products, quantities, discount, and notes.'
+    return
+  }
+
   const payload: SalePayload = {
     items: selected.value.map(row => ({ product_id: row.product.id, quantity: row.quantity })),
     discount: discount.value || '0',
     ...(notes.value.trim() ? { notes: notes.value.trim() } : {}),
   }
+
+  isConfirming.value = true
+  let confirmed = false
+
+  try {
+    const selectedSummary = selected.value.map(row =>
+      `${row.product.name} (${row.product.sku}) × ${row.quantity} — ${money(Math.round(Number(row.product.selling_price) * 100) * row.quantity / 100)}`,
+    )
+    confirmed = await confirm({
+      title: 'Record this sale?',
+      description: 'Confirming records the sale and deducts stock for the selected products.',
+      confirmLabel: 'Record sale',
+      cancelLabel: 'Cancel',
+      summary: [
+        ...selectedSummary,
+        `Subtotal: ${money(subtotalCents.value / 100)}`,
+        `Discount: ${money(discountCents.value / 100)}`,
+        `Final total: ${money(totalCents.value / 100)}`,
+      ].join('\n'),
+    })
+  } finally {
+    isConfirming.value = false
+  }
+
+  if (!confirmed) return
+
+  isSaving.value = true
   try {
     await createSale(payload)
     createOpen.value = false
+    notify.success('Sale recorded successfully. Stock levels have been updated.')
     await fetchSales(1)
   } catch (error) {
-    createError.value = errorText(error, 'Unable to create this sale. Please try again.')
+    if (axios.isAxiosError(error) && error.response?.status === 401) return
+    if (axios.isAxiosError(error) && error.response?.status === 422) {
+      createError.value = errorText(error, 'Unable to create this sale. Please try again.')
+    } else {
+      notify.error('Unable to create this sale. Please try again.')
+    }
   } finally { isSaving.value = false }
 }
 async function openDetails(id: number) {
@@ -166,7 +210,7 @@ onMounted(() => { fetchSales() })
       <div class="flex flex-col gap-3 border-t border-slate-200 pt-5 sm:flex-row sm:items-center sm:justify-between"><p class="text-sm text-slate-500">Page {{ currentPage }} of {{ lastPage }} · {{ totalSales.toLocaleString('en-US') }} transactions</p><div class="flex gap-2"><Button variant="outline" size="sm" :disabled="currentPage <= 1 || isLoading" @click="fetchSales(currentPage - 1)"><ChevronLeft class="mr-1 size-4" /> Previous</Button><Button variant="outline" size="sm" :disabled="currentPage >= lastPage || isLoading" @click="fetchSales(currentPage + 1)">Next <ChevronRight class="ml-1 size-4" /></Button></div></div>
     </template>
 
-    <Dialog v-model:open="createOpen"><DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-2xl"><DialogHeader><DialogTitle>New Sale</DialogTitle><DialogDescription>Select products and quantities. Prices are confirmed by the server when the sale is saved.</DialogDescription></DialogHeader>
+    <Dialog :open="createOpen" @update:open="!isSaving && !isConfirming && (createOpen = $event)"><DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-2xl"><DialogHeader><DialogTitle>New Sale</DialogTitle><DialogDescription>Select products and quantities. Prices are confirmed by the server when the sale is saved.</DialogDescription></DialogHeader>
       <Alert v-if="createError" variant="destructive"><AlertCircle class="size-4" /><AlertTitle>Sale could not be completed</AlertTitle><AlertDescription>{{ createError }}</AlertDescription></Alert>
       <div class="space-y-4">
         <div><label for="sale-product" class="mb-1.5 block text-sm font-medium text-slate-700">Add product</label><div class="flex gap-2"><select id="sale-product" v-model="productChoice" class="h-10 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm" :disabled="productsLoading || products.length === 0"><option value="">{{ productsLoading ? 'Loading products...' : products.length ? 'Choose a product' : 'No products in stock' }}</option><option v-for="product in products" :key="product.id" :value="String(product.id)">{{ product.name }} · {{ product.stock }} {{ product.unit }} available · {{ money(product.selling_price) }}</option></select><Button type="button" variant="outline" :disabled="!productChoice" @click="addProduct">Add</Button></div></div>
@@ -174,7 +218,7 @@ onMounted(() => { fetchSales() })
         <p v-else class="rounded-lg bg-slate-50 p-4 text-center text-sm text-slate-500">Add at least one product to this sale.</p>
         <div class="grid gap-3 sm:grid-cols-2"><div><label for="sale-discount" class="mb-1.5 block text-sm font-medium text-slate-700">Discount (IDR)</label><Input id="sale-discount" v-model="discount" type="number" min="0" step="0.01" :max="subtotalCents / 100" /></div><div><label for="sale-notes" class="mb-1.5 block text-sm font-medium text-slate-700">Notes (optional)</label><Input id="sale-notes" v-model="notes" maxlength="1000" placeholder="Add a note" /></div></div>
         <div class="space-y-1 rounded-lg bg-[#F0F8FF] p-4 text-sm"><div class="flex justify-between text-slate-600"><span>Subtotal</span><span>{{ money(subtotalCents / 100) }}</span></div><div class="flex justify-between text-slate-600"><span>Discount</span><span>−{{ money(discountCents / 100) }}</span></div><div class="flex justify-between border-t border-blue-100 pt-2 text-base font-bold text-[#172B67]"><span>Total</span><span>{{ money(totalCents / 100) }}</span></div></div>
-      </div><DialogFooter><Button variant="outline" :disabled="isSaving" @click="createOpen = false">Cancel</Button><Button :disabled="!formValid || isSaving || productsLoading" @click="submitSale"><LoaderCircle v-if="isSaving" class="mr-2 size-4 animate-spin" />{{ isSaving ? 'Saving...' : 'Save Sale' }}</Button></DialogFooter>
+      </div><DialogFooter><Button type="button" variant="outline" :disabled="isSaving || isConfirming" @click="createOpen = false">Cancel</Button><Button type="button" :disabled="!formValid || isSaving || productsLoading" :aria-busy="isSaving" @click="submitSale"><LoaderCircle v-if="isSaving" class="mr-2 size-4 animate-spin motion-reduce:animate-none" />{{ isSaving ? 'Saving...' : 'Save Sale' }}</Button></DialogFooter>
     </DialogContent></Dialog>
 
     <Dialog v-model:open="detailOpen"><DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-2xl"><DialogHeader><DialogTitle>Sale Details</DialogTitle><DialogDescription>Transaction and product snapshot information returned by the sales API.</DialogDescription></DialogHeader>
