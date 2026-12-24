@@ -1,0 +1,107 @@
+# SENVARA Role and Account Specification
+
+**Status:** Functional specification for the planned multi-role account foundation. This document describes intended behavior; it does not indicate that role authentication or platform workspaces are implemented.
+
+## 1. Purpose
+
+SENVARA has three platform-level account roles. A role determines which workspace an account may use and which platform or business capabilities are available. Backend authorization is authoritative. Hiding a page or navigation item in the frontend does not grant or deny permission by itself.
+
+## 2. Roles and responsibilities
+
+### Platform Owner (`platform_owner`)
+
+- Manages Platform Admin accounts, including their creation and account lifecycle.
+- Is responsible for deactivating and reactivating Business Owner accounts.
+- Monitors platform activity and can review platform audit records.
+- Can view the aggregate platform statistics and limited business account metadata available to Platform Admins.
+- Has no automatic access to private business transaction details, product details, AI conversations, or business approval actions.
+- Is provisioned through a controlled internal process. Public registration cannot create this role.
+
+### Platform Admin (`platform_admin`)
+
+- Views aggregate platform statistics.
+- Views limited business account metadata: business name when available, otherwise the account display name as a temporary fallback; registration date; and Active/Inactive status.
+- Cannot create, update, activate, or deactivate Platform Owner or Platform Admin accounts.
+- Cannot deactivate or reactivate Business Owner accounts.
+- Cannot access private business transactions, product details, AI conversations, or business approval actions.
+- Is provisioned internally. Public registration cannot create this role.
+
+### Business Owner (`business_owner`)
+
+- Uses SENVARA’s business workspace to manage their own business operations.
+- Can access products, categories, sales, expenses, inventory, dashboard, AI Assistant, recommendations, and business approval workflows within their authorized business scope.
+- Cannot access another Business Owner’s records or platform administration functions.
+- Is the only role available through public registration.
+
+## 3. Account status and lifecycle
+
+Accounts have one of two statuses:
+
+| Status | Intended behavior |
+|---|---|
+| **Active** | The account may authenticate and use the workspace and capabilities allowed by its role. |
+| **Inactive** | The account cannot authenticate or continue using protected capabilities. Existing sessions must also be rejected after deactivation. |
+
+Platform Owner manages Platform Admin accounts and is responsible for Business Owner deactivation/reactivation. Platform Admin cannot deactivate or reactivate any account.
+
+Deactivation must take effect for existing sessions. Reactivating an account must not make tokens issued before deactivation valid again. The implementation phase must choose and test the server-side session invalidation mechanism.
+
+Deactivation does not delete business records. Reactivation preserves the account's existing business data.
+
+No physical deletion or archival behavior is defined here. Account retention, reactivation policy, and any future archival state remain product decisions.
+
+## 4. Login, registration, and workspace mapping
+
+| Entry point | Intended role | Successful workspace |
+|---|---|---|
+| `/owner` | Platform Owner only | `/platform/dashboard` |
+| `/admin` | Platform Admin only | `/platform/dashboard` |
+| `/login` | Business Owner only | `/app/dashboard` |
+| `/register` | Creates a Business Owner only | Sign in through `/login`; then `/app/dashboard` |
+
+Each login entry point must reject an account whose role does not match that entry point. A rejected role mismatch must not issue an access token. Authenticated users requesting a workspace outside their role must be denied and directed to their permitted workspace.
+
+There is no public Platform Owner or Platform Admin registration. Platform accounts are provisioned internally. The initial Platform Owner is also provisioned internally.
+
+Role-mismatch responses must be generic and consistent. They must not disclose whether an account exists or which role it has.
+
+## 5. Existing accounts and business data
+
+- Every existing business account remains a Business Owner (`business_owner`).
+- Existing user IDs and business records must be preserved. Role introduction must not recreate accounts, transfer ownership, or alter business records.
+- Because existing accounts do not currently have a role or status field, the role foundation should assign them Business Owner and Active status so the transition preserves their current ability to sign in. The migration plan must verify this against the production data before rollout.
+- Public registration must assign Business Owner on the server. A submitted role value must never grant Platform Owner or Platform Admin access.
+- Platform accounts must not be treated as Business Owners merely because they share the user account infrastructure.
+
+## 6. Platform data boundaries
+
+Platform monitoring should return only data needed for the stated platform functions:
+
+- Aggregate platform statistics for Platform Owner and Platform Admin.
+- Limited business account metadata for Platform Owner and Platform Admin: business name when available, otherwise the account display name as a temporary fallback; registration date; and Active/Inactive status.
+- Platform audit records for Platform Owner.
+- Platform Admin account management for Platform Owner.
+
+Platform monitoring does not include business-level transaction rows, product details, AI conversation content, recommendation contents, or business approval actions. Platform Owner status does not bypass this boundary.
+
+## 7. Finalized product decisions
+
+- **Business display name:** Prefer the business name when available. Use the account display name as a temporary fallback. Neither value grants access to private business operational records.
+- **Business Owner deactivation:** Platform Owner is responsible for deactivating and reactivating Business Owner accounts. Platform Admin cannot change Business Owner status. Deactivation does not delete business records, and reactivation preserves existing business data.
+- **Initial Platform Owner and registration:** The initial Platform Owner is provisioned internally. Public registration is exclusively for Business Owners. Platform Owner and Platform Admin accounts have no public registration flow.
+- **Audit retention:** Retain platform audit history during the MVP. A formal retention policy is deferred until production readiness.
+- **Role-mismatch messaging:** Use generic, consistent messages that do not disclose account existence or account role.
+
+## 8. Deferred product decisions
+
+1. **Initial Platform Owner operations:** Choose authorized provisioning operators, recovery procedure, and whether the platform permits one or multiple Platform Owners.
+2. **Platform Admin lifecycle details:** Decide which profile fields an owner may update and whether account changes require a reason.
+3. **Inactive account experience:** Decide exact user-facing copy and whether inactive users can contact support or request reactivation.
+4. **Platform statistics:** Define metric formulas, time zone, reporting windows, and whether financial aggregates are included. Ensure small cohorts cannot expose a particular business's activity.
+5. **Audit details:** Define event categories, metadata fields, export needs, and access review. Formal retention remains deferred until production readiness.
+6. **Additional protections:** Decide whether platform accounts require MFA, stronger password policy, or shorter session lifetime.
+7. **Registration verification:** Decide whether Business Owner registration requires email verification or additional abuse controls beyond current rate limiting.
+
+## 9. Implementation boundary
+
+This specification does not change authentication, authorization, database migrations, business features, frontend pages, or API behavior. Those changes require separate implementation phases and regression tests.
