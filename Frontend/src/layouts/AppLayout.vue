@@ -42,6 +42,7 @@ function toggleMobileSidebar() {
         <SheetTitle class="sr-only">Main navigation</SheetTitle>
         <AppSidebar
           :collapsed="false"
+          :show-collapse-control="false"
           @toggle="toggleMobileSidebar"
         />
       </SheetContent>

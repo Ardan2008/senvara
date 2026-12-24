@@ -22,9 +22,12 @@ import { useConfirm } from "@/composables/useConfirm";
 import { useNotification } from "@/composables/useNotification";
 import { useAuthStore } from "@/stores/auth";
 
-defineProps<{
+withDefaults(defineProps<{
   collapsed: boolean;
-}>();
+  showCollapseControl?: boolean;
+}>(), {
+  showCollapseControl: true,
+});
 
 const emit = defineEmits<{
   toggle: [];
@@ -147,7 +150,7 @@ async function handleLogout() {
     <!-- Brand -->
     <div
       class="flex h-19 shrink-0 items-center border-b border-border"
-      :class="collapsed ? 'justify-center px-3' : 'justify-between px-6'"
+      :class="collapsed ? 'justify-center px-3' : showCollapseControl ? 'justify-between px-6' : 'justify-start px-6'"
     >
       <RouterLink
         v-if="!collapsed"
@@ -158,10 +161,12 @@ async function handleLogout() {
       </RouterLink>
 
       <Button
+        v-if="showCollapseControl"
         variant="ghost"
         size="icon"
-        class="size-9 shrink-0 text-muted-foreground hover:bg-[#F0F8FF] hover:text-[#2457B8]"
+        class="size-9 shrink-0 rounded-md text-muted-foreground transition-colors hover:bg-[#F0F8FF] hover:text-[#2457B8] focus-visible:ring-2 focus-visible:ring-[#16A6E0] focus-visible:ring-offset-2"
         :aria-label="collapsed ? 'Expand sidebar' : 'Collapse sidebar'"
+        :title="collapsed ? 'Expand sidebar' : 'Collapse sidebar'"
         @click="emit('toggle')"
       >
         <PanelLeftOpen v-if="collapsed" class="size-5" />
