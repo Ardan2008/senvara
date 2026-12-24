@@ -1,0 +1,321 @@
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* =========================================
+   SENVARA BRAND COLORS
+   Official brand identity and color utilities
+========================================= */
+
+@theme inline {
+  /* Typography */
+  --font-sans: 'Inter', sans-serif;
+  --font-heading: 'Inter', sans-serif;
+
+  /* Brand colors */
+  --color-brand-navy: var(--brand-navy);
+  --color-brand-blue: var(--brand-blue);
+  --color-brand-cyan: var(--brand-cyan);
+  --color-brand-red: var(--brand-red);
+
+  /* Neutral brand surfaces */
+  --color-brand-ice: var(--brand-ice);
+  --color-brand-white: var(--brand-white);
+
+  /* Semantic colors */
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+
+  /* shadcn-vue sidebar colors */
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+
+  /* Dashboard chart colors */
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+
+  /* shadcn-vue component colors */
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+
+  /* Component border radius */
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* =========================================
+   LIGHT THEME
+   Default theme for SENVARA
+========================================= */
+
+:root {
+  --radius: 0.625rem;
+
+  /* -----------------------------------------
+     Official brand palette
+  ----------------------------------------- */
+
+  --brand-navy: #172B67;
+  /* Main brand identity, logo text, headings */
+
+  --brand-blue: #2457B8;
+  /* Primary buttons, links, active navigation */
+
+  --brand-cyan: #16A6E0;
+  /* AI highlights, information, visual accents */
+
+  --brand-red: #C81035;
+  /* Small decorative accents and important highlights */
+
+  --brand-ice: #F0F8FF;
+  /* Main page background and soft blue sections */
+
+  --brand-white: #FFFFFF;
+  /* Cards, dialogs, navigation and content surfaces */
+
+  /* -----------------------------------------
+     Semantic colors
+  ----------------------------------------- */
+
+  --success: #16A34A;
+  /* Successful actions, positive profit, completed status */
+
+  --warning: #D97706;
+  /* Low stock, pending actions, warning messages */
+
+  --info: #2563EB;
+  /* Informational messages and general status */
+
+  /* -----------------------------------------
+     Main application colors
+  ----------------------------------------- */
+
+  --background: #F0F8FF;
+  /* Main application background */
+
+  --foreground: #172B67;
+  /* Main text and headings */
+
+  --card: #FFFFFF;
+  /* Card and panel backgrounds */
+
+  --card-foreground: #172B67;
+  /* Text inside cards */
+
+  --popover: #FFFFFF;
+  /* Dropdown, popover and floating panel backgrounds */
+
+  --popover-foreground: #172B67;
+  /* Text inside dropdowns and popovers */
+
+  /* -----------------------------------------
+     Primary and secondary component colors
+  ----------------------------------------- */
+
+  --primary: #2457B8;
+  /* Primary buttons, links and selected controls */
+
+  --primary-foreground: #FFFFFF;
+  /* Text and icons on primary-colored elements */
+
+  --secondary: #E8F1FC;
+  /* Secondary buttons and subtle component backgrounds */
+
+  --secondary-foreground: #172B67;
+  /* Text on secondary components */
+
+  --muted: #EAF2F9;
+  /* Subtle backgrounds, disabled surfaces and placeholders */
+
+  --muted-foreground: #64748B;
+  /* Secondary text, descriptions and supporting labels */
+
+  --accent: #E0F2FE;
+  /* Hover backgrounds and highlighted UI elements */
+
+  --accent-foreground: #172B67;
+  /* Text on accent backgrounds */
+
+  --destructive: #C81035;
+  /* Delete actions, errors and destructive buttons */
+
+  /* -----------------------------------------
+     Borders and focus states
+  ----------------------------------------- */
+
+  --border: #D8E5F2;
+  /* Card borders, dividers and component outlines */
+
+  --input: #CBDCEC;
+  /* Input and form field borders */
+
+  --ring: #16A6E0;
+  /* Keyboard focus rings and focused controls */
+
+  /* -----------------------------------------
+     Dashboard chart colors
+  ----------------------------------------- */
+
+  --chart-1: #2457B8;
+  /* Revenue and primary business metrics */
+
+  --chart-2: #16A6E0;
+  /* Sales and secondary business metrics */
+
+  --chart-3: #16A34A;
+  /* Profit and positive financial metrics */
+
+  --chart-4: #D97706;
+  /* Expenses, inventory warnings and cost metrics */
+
+  --chart-5: #C81035;
+  /* Losses and negative business metrics */
+
+  /* -----------------------------------------
+     Sidebar colors
+  ----------------------------------------- */
+
+  --sidebar: #FFFFFF;
+  /* Sidebar background */
+
+  --sidebar-foreground: #172B67;
+  /* Sidebar text and navigation labels */
+
+  --sidebar-primary: #2457B8;
+  /* Active navigation item */
+
+  --sidebar-primary-foreground: #FFFFFF;
+  /* Text and icons inside active navigation */
+
+  --sidebar-accent: #E8F1FC;
+  /* Sidebar hover and selected item background */
+
+  --sidebar-accent-foreground: #172B67;
+  /* Text on sidebar hover and accent backgrounds */
+
+  --sidebar-border: #D8E5F2;
+  /* Sidebar divider and border */
+
+  --sidebar-ring: #16A6E0;
+  /* Sidebar keyboard focus indicator */
+}
+
+/* =========================================
+   DARK THEME
+   Alternative theme for future implementation
+========================================= */
+
+.dark {
+  /* Main application surfaces */
+  --background: #0B1428;
+  --foreground: #F0F8FF;
+
+  /* Cards and floating surfaces */
+  --card: #111F38;
+  --card-foreground: #F0F8FF;
+
+  --popover: #111F38;
+  --popover-foreground: #F0F8FF;
+
+  /* Primary and secondary components */
+  --primary: #4B83E5;
+  --primary-foreground: #FFFFFF;
+
+  --secondary: #1B2B48;
+  --secondary-foreground: #F0F8FF;
+
+  --muted: #1B2B48;
+  --muted-foreground: #A6B7CE;
+
+  --accent: #1B3557;
+  --accent-foreground: #F0F8FF;
+
+  --destructive: #E5485D;
+
+  /* Borders and focus states */
+  --border: #263954;
+  --input: #304663;
+  --ring: #16A6E0;
+
+  /* Dashboard charts */
+  --chart-1: #4B83E5;
+  --chart-2: #16A6E0;
+  --chart-3: #22C55E;
+  --chart-4: #F59E0B;
+  --chart-5: #E5485D;
+
+  /* Sidebar */
+  --sidebar: #101D33;
+  --sidebar-foreground: #F0F8FF;
+  --sidebar-primary: #4B83E5;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #1B2B48;
+  --sidebar-accent-foreground: #F0F8FF;
+  --sidebar-border: #263954;
+  --sidebar-ring: #16A6E0;
+}
+
+/* =========================================
+   GLOBAL BASE STYLES
+========================================= */
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+  }
+}

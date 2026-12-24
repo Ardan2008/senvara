@@ -3,6 +3,7 @@
 namespace App\Services\AI;
 
 use App\Models\User;
+use App\Support\Money;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -34,8 +35,8 @@ class BusinessToolsService
             'start_date' => $startDate->toDateString(),
             'end_date' => $endDate->toDateString(),
             'total_transactions' => (int) $summary->total_transactions,
-            'total_sales' => (float) $summary->total_sales,
-            'gross_profit' => (float) $summary->gross_profit,
+            'total_sales' => Money::fromCents(Money::toSignedCents($summary->total_sales)),
+            'gross_profit' => Money::fromCents(Money::toSignedCents($summary->gross_profit)),
         ];
     }
 
@@ -56,11 +57,19 @@ class BusinessToolsService
                 $endDate->copy()->endOfDay(),
             ])
             ->selectRaw('
+                sale_items.product_id,
                 sale_items.product_name,
+                sale_items.sku,
                 SUM(sale_items.quantity) as total_quantity,
-                SUM(sale_items.subtotal) as total_sales
+                SUM(
+                    sale_items.subtotal - sale_items.discount_amount
+                ) as total_sales
             ')
-            ->groupBy('sale_items.product_name')
+            ->groupBy(
+                'sale_items.product_id',
+                'sale_items.product_name',
+                'sale_items.sku'
+            )
             ->orderByDesc('total_quantity')
             ->limit(5)
             ->get();
@@ -68,9 +77,11 @@ class BusinessToolsService
         return [
             'period' => $period,
             'products' => $products->map(fn ($product) => [
+                'product_id' => $product->product_id !== null ? (int) $product->product_id : null,
                 'product_name' => $product->product_name,
+                'sku' => $product->sku,
                 'total_quantity' => (int) $product->total_quantity,
-                'total_sales' => (float) $product->total_sales,
+                'total_sales' => Money::fromCents(Money::toSignedCents($product->total_sales)),
             ])->toArray(),
         ];
     }
@@ -97,22 +108,25 @@ class BusinessToolsService
         ')->first();
 
         $totalExpenses = $user->expenses()
-        ->whereDate('expense_date', '>=', $startDate->toDateString())
-        ->whereDate('expense_date', '<=', $endDate->toDateString())
-        ->sum('amount');
+            ->whereDate('expense_date', '>=', $startDate->toDateString())
+            ->whereDate('expense_date', '<=', $endDate->toDateString())
+            ->sum('amount');
 
-        $grossProfit = (float) $salesData->gross_profit;
-        $expenses = (float) $totalExpenses;
+        $totalSalesCents = Money::toSignedCents($salesData->total_sales);
+        $totalCostCents = Money::toSignedCents($salesData->total_cost);
+        $grossProfitCents = Money::toSignedCents($salesData->gross_profit);
+        $expensesCents = Money::toSignedCents($totalExpenses);
+        $estimatedNetProfitCents = $grossProfitCents->minus($expensesCents);
 
         return [
             'period' => $period,
             'start_date' => $startDate->toDateString(),
             'end_date' => $endDate->toDateString(),
-            'total_sales' => (float) $salesData->total_sales,
-            'total_cost' => (float) $salesData->total_cost,
-            'gross_profit' => $grossProfit,
-            'total_expenses' => $expenses,
-            'estimated_net_profit' => $grossProfit - $expenses,
+            'total_sales' => Money::fromCents($totalSalesCents),
+            'total_cost' => Money::fromCents($totalCostCents),
+            'gross_profit' => Money::fromCents($grossProfitCents),
+            'total_expenses' => Money::fromCents($expensesCents),
+            'estimated_net_profit' => Money::fromCents($estimatedNetProfitCents),
             'note' => 'Estimated net profit only includes recorded expenses.',
         ];
     }
@@ -123,7 +137,8 @@ class BusinessToolsService
      */
     public function generatePromotionIdea(
         User $user,
-        ?int $productId = null
+        ?int $productId = null,
+        ?callable $onProduct = null
     ): array {
         $query = $user->products()
             ->where('is_active', true)
@@ -140,39 +155,48 @@ class BusinessToolsService
 
         if ($productId !== null) {
             $query->where('id', $productId);
-        } else {
-            $query->orderByDesc('stock')->limit(10);
         }
 
-        $products = $query->get();
+        return DB::transaction(function () use ($query, $onProduct): array {
+            $total = (clone $query)->count();
+            $products = [];
 
-        return [
-            'products' => $products->map(function ($product) {
-                return [
+            foreach ($query->orderBy('name')->cursor() as $product) {
+                $productData = [
                     'id' => $product->id,
                     'name' => $product->name,
                     'sku' => $product->sku,
-                    'cost_price' => (float) $product->cost_price,
-                    'selling_price' => (float) $product->selling_price,
+                    'cost_price' => (string) $product->cost_price,
+                    'selling_price' => (string) $product->selling_price,
                     'stock' => $product->stock,
                     'minimum_stock' => $product->minimum_stock,
                     'unit' => $product->unit,
                 ];
-            })->toArray(),
-        ];
+
+                if ($onProduct !== null) {
+                    $onProduct($productData, $total);
+                }
+
+                $products[] = $productData;
+            }
+
+            return [
+                'total' => $total,
+                'products' => $products,
+            ];
+        });
     }
 
     /**
      * Get products with low stock.
      */
-    public function getLowStockProducts(User $user): array
+    public function getLowStockProducts(User $user, ?callable $onProduct = null): array
     {
-        $products = $user->products()
+        $query = $user->products()
             ->where('is_active', true)
             ->where('stock', '>', 0)
             ->whereColumn('stock', '<=', 'minimum_stock')
-            ->orderBy('stock')
-            ->get([
+            ->select([
                 'id',
                 'name',
                 'sku',
@@ -181,10 +205,25 @@ class BusinessToolsService
                 'unit',
             ]);
 
-        return [
-            'total' => $products->count(),
-            'products' => $products->toArray(),
-        ];
+        return DB::transaction(function () use ($query, $onProduct): array {
+            $total = (clone $query)->count();
+            $products = [];
+
+            foreach ($query->orderBy('stock')->cursor() as $product) {
+                $productData = $product->toArray();
+
+                if ($onProduct !== null) {
+                    $onProduct($productData, $total);
+                }
+
+                $products[] = $productData;
+            }
+
+            return [
+                'total' => $total,
+                'products' => $products,
+            ];
+        });
     }
 
     /**
@@ -197,11 +236,11 @@ class BusinessToolsService
         [$startDate, $endDate] = $this->getDateRange($period);
 
         $expenses = $user->expenses()
-        ->whereDate('expense_date', '>=', $startDate->toDateString())
-        ->whereDate('expense_date', '<=', $endDate->toDateString());
+            ->whereDate('expense_date', '>=', $startDate->toDateString())
+            ->whereDate('expense_date', '<=', $endDate->toDateString());
 
-        $totalAmount = (float) (clone $expenses)->sum('amount');
-        $totalTransactions = (clone $expenses)->count();
+        $totalAmount = Money::fromCents(Money::toSignedCents((clone $expenses)->sum('amount')));
+        $totalTransactions = (int) (clone $expenses)->count();
 
         $categories = (clone $expenses)
             ->selectRaw('
@@ -222,8 +261,104 @@ class BusinessToolsService
             'categories' => $categories->map(fn ($category) => [
                 'category' => $category->category,
                 'total_transactions' => (int) $category->total_transactions,
-                'total_amount' => (float) $category->total_amount,
+                'total_amount' => Money::fromCents(Money::toSignedCents($category->total_amount)),
             ])->toArray(),
+        ];
+    }
+
+    /** Build bounded, owner-scoped chart snapshots from existing business records. */
+    public function getChartData(
+        User $user,
+        string $type,
+        string $period = '7days',
+        int $limit = 5
+    ): array {
+        if (! in_array($type, ['sales_trend', 'revenue_vs_expenses', 'top_products'], true)) {
+            throw new \InvalidArgumentException('Unsupported chart type.');
+        }
+        if (! in_array($period, ['today', '7days', '30days'], true)) {
+            throw new \InvalidArgumentException('Unsupported chart period.');
+        }
+        if ($type === 'top_products' && ($limit < 1 || $limit > 10)) {
+            throw new \InvalidArgumentException('Unsupported chart product limit.');
+        }
+
+        [$startDate, $endDate] = $this->getDateRange($period);
+        $dateRange = [
+            'period' => $period,
+            'start_date' => $startDate->toDateString(),
+            'end_date' => $endDate->toDateString(),
+        ];
+
+        if ($type === 'top_products') {
+            $products = DB::table('sale_items')
+                ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
+                ->where('sales.user_id', $user->id)
+                ->whereBetween('sales.sold_at', [
+                    $startDate->copy()->startOfDay(),
+                    $endDate->copy()->endOfDay(),
+                ])
+                ->selectRaw('sale_items.product_id, sale_items.product_name, SUM(sale_items.quantity) as quantity_sold')
+                ->groupBy('sale_items.product_id', 'sale_items.product_name')
+                ->orderByDesc('quantity_sold')
+                ->orderBy('sale_items.product_name')
+                ->limit($limit)
+                ->get()
+                ->map(fn ($product) => [
+                    'product_name' => (string) $product->product_name,
+                    'quantity_sold' => (int) $product->quantity_sold,
+                ])
+                ->all();
+
+            return [
+                'type' => 'top_products',
+                'title' => 'Top Products',
+                ...$dateRange,
+                'has_data' => $products !== [],
+                'data' => $products,
+            ];
+        }
+
+        $salesByDate = $user->sales()
+            ->whereBetween('sold_at', [
+                $startDate->copy()->startOfDay(),
+                $endDate->copy()->endOfDay(),
+            ])
+            ->selectRaw('DATE(sold_at) as chart_date, COALESCE(SUM(total), 0) as revenue')
+            ->groupBy('chart_date')
+            ->pluck('revenue', 'chart_date');
+
+        $expensesByDate = $user->expenses()
+            ->whereDate('expense_date', '>=', $startDate->toDateString())
+            ->whereDate('expense_date', '<=', $endDate->toDateString())
+            ->selectRaw('expense_date as chart_date, COALESCE(SUM(amount), 0) as expenses')
+            ->groupBy('chart_date')
+            ->pluck('expenses', 'chart_date');
+
+        $data = [];
+        for ($day = $startDate->copy(); $day->lte($endDate); $day->addDay()) {
+            $date = $day->toDateString();
+            $row = [
+                'date' => $date,
+                'revenue' => Money::fromCents(Money::toSignedCents($salesByDate[$date] ?? 0)),
+            ];
+            if ($type === 'revenue_vs_expenses') {
+                $row['expenses'] = Money::fromCents(Money::toSignedCents($expensesByDate[$date] ?? 0));
+            }
+            $data[] = $row;
+        }
+
+        $hasData = $type === 'sales_trend'
+            ? $salesByDate->isNotEmpty()
+            : $salesByDate->isNotEmpty() || $expensesByDate->isNotEmpty();
+
+        return [
+            'type' => $type,
+            'title' => $type === 'sales_trend' ? 'Sales Trend' : 'Revenue vs. Expenses',
+            ...$dateRange,
+            'currency' => 'IDR',
+            'has_data' => $hasData,
+            'data' => $data,
         ];
     }
 

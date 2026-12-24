@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\Expense;
+use App\Support\Money;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -40,20 +40,35 @@ class ExpenseController extends Controller
 
         $expenses = $user->expenses()
             ->when(
-                !empty($filters['search']),
-                fn ($query) => $query->where('name', 'like', '%' . $filters['search'] . '%')
+                ! empty($filters['search']),
+                fn ($query) => $query->where(
+                    'name',
+                    'like',
+                    '%'.$filters['search'].'%'
+                )
             )
             ->when(
-                !empty($filters['category']),
-                fn ($query) => $query->where('category', $filters['category'])
+                ! empty($filters['category']),
+                fn ($query) => $query->where(
+                    'category',
+                    $filters['category']
+                )
             )
             ->when(
-                !empty($filters['start_date']),
-                fn ($query) => $query->whereDate('expense_date', '>=', $filters['start_date'])
+                ! empty($filters['start_date']),
+                fn ($query) => $query->whereDate(
+                    'expense_date',
+                    '>=',
+                    $filters['start_date']
+                )
             )
             ->when(
-                !empty($filters['end_date']),
-                fn ($query) => $query->whereDate('expense_date', '<=', $filters['end_date'])
+                ! empty($filters['end_date']),
+                fn ($query) => $query->whereDate(
+                    'expense_date',
+                    '<=',
+                    $filters['end_date']
+                )
             )
             ->latest('expense_date')
             ->latest('id')
@@ -73,11 +88,32 @@ class ExpenseController extends Controller
         $validator = Validator::make($request->all(), [
             'name' => ['required', 'string', 'max:150'],
             'category' => ['required', 'string', 'max:100'],
-            'description' => ['sometimes', 'nullable', 'string'],
-            'amount' => ['required', 'numeric', 'gt:0'],
+            'description' => ['sometimes', 'nullable', 'string', 'max:16000'],
+            'amount' => [
+                'required',
+                'numeric',
+                'decimal:0,2',
+                'gt:0',
+                'max:9999999999999.99',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (is_float($value) && (! is_finite($value) || abs($value) >= Money::MAX_SAFE_FLOAT)) {
+                        $fail('Large monetary values must be provided as a string to preserve precision.');
+                    }
+                },
+            ],
             'expense_date' => ['required', 'date'],
-            'payment_method' => ['sometimes', 'nullable', 'string', 'max:50'],
-            'receipt_image' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'payment_method' => [
+                'sometimes',
+                'nullable',
+                'string',
+                'max:50',
+            ],
+            'receipt_image' => [
+                'sometimes',
+                'nullable',
+                'string',
+                'max:255',
+            ],
         ]);
 
         if ($validator->fails()) {
@@ -88,7 +124,9 @@ class ExpenseController extends Controller
             ], 422);
         }
 
-        $expense = $user->expenses()->create($validator->validated());
+        $expense = $user->expenses()->create(
+            $validator->validated()
+        );
 
         return response()->json([
             'status' => 'success',
@@ -119,11 +157,33 @@ class ExpenseController extends Controller
         $validator = Validator::make($request->all(), [
             'name' => ['sometimes', 'required', 'string', 'max:150'],
             'category' => ['sometimes', 'required', 'string', 'max:100'],
-            'description' => ['sometimes', 'nullable', 'string'],
-            'amount' => ['sometimes', 'required', 'numeric', 'gt:0'],
+            'description' => ['sometimes', 'nullable', 'string', 'max:16000'],
+            'amount' => [
+                'sometimes',
+                'required',
+                'numeric',
+                'decimal:0,2',
+                'gt:0',
+                'max:9999999999999.99',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (is_float($value) && (! is_finite($value) || abs($value) >= Money::MAX_SAFE_FLOAT)) {
+                        $fail('Large monetary values must be provided as a string to preserve precision.');
+                    }
+                },
+            ],
             'expense_date' => ['sometimes', 'required', 'date'],
-            'payment_method' => ['sometimes', 'nullable', 'string', 'max:50'],
-            'receipt_image' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'payment_method' => [
+                'sometimes',
+                'nullable',
+                'string',
+                'max:50',
+            ],
+            'receipt_image' => [
+                'sometimes',
+                'nullable',
+                'string',
+                'max:255',
+            ],
         ]);
 
         if ($validator->fails()) {

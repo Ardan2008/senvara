@@ -3,8 +3,8 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Foundation\Auth\User as Authenticatable;
 use Tymon\JWTAuth\Contracts\JWTSubject;
 
 class User extends Authenticatable implements JWTSubject
@@ -58,5 +58,25 @@ class User extends Authenticatable implements JWTSubject
     public function expenses(): HasMany
     {
         return $this->hasMany(Expense::class);
+    }
+
+    public function aiConversations(): HasMany
+    {
+        return $this->hasMany(AIConversation::class);
+    }
+
+    public function businessRecommendations(): HasMany
+    {
+        return $this->hasMany(BusinessRecommendation::class);
+    }
+
+    public function approvalRequests(): HasMany
+    {
+        return $this->hasMany(ApprovalRequest::class);
+    }
+
+    public function stockAdjustments(): HasMany
+    {
+        return $this->hasMany(StockAdjustment::class);
     }
 }

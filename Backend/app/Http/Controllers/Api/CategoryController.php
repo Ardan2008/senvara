@@ -46,7 +46,7 @@ class CategoryController extends Controller
                 Rule::unique('categories', 'name')
                     ->where('user_id', $user->id),
             ],
-            'description' => ['nullable', 'string'],
+            'description' => ['nullable', 'string', 'max:16000'],
             'is_active' => ['sometimes', 'boolean'],
         ]);
 
@@ -106,7 +106,7 @@ class CategoryController extends Controller
                     ->where('user_id', $user->id)
                     ->ignore($category->id),
             ],
-            'description' => ['sometimes', 'nullable', 'string'],
+            'description' => ['sometimes', 'nullable', 'string', 'max:16000'],
             'is_active' => ['sometimes', 'boolean'],
         ]);
 

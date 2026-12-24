@@ -7,6 +7,7 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
+use Tymon\JWTAuth\Facades\JWTAuth;
 
 class InventoryController extends Controller
 {
@@ -30,9 +31,10 @@ class InventoryController extends Controller
         }
 
         /** @var User $user */
-        $user = auth('api')->user();
+        $user = JWTAuth::parseToken()->authenticate();
 
         $query = $user->products()
+            ->where('is_active', true)
             ->with('category:id,name');
 
         if ($request->filled('search')) {
@@ -84,9 +86,10 @@ class InventoryController extends Controller
     public function summary(): JsonResponse
     {
         /** @var User $user */
-        $user = auth('api')->user();
+        $user = JWTAuth::parseToken()->authenticate();
 
-        $products = $user->products();
+        $products = $user->products()
+            ->where('is_active', true);
 
         $totalProducts = (clone $products)->count();
 
@@ -136,10 +139,11 @@ class InventoryController extends Controller
         }
 
         /** @var User $user */
-        $user = auth('api')->user();
+        $user = JWTAuth::parseToken()->authenticate();
 
         $products = $user->products()
             ->with('category:id,name')
+            ->where('is_active', true)
             ->where('stock', '>', 0)
             ->whereColumn('stock', '<=', 'minimum_stock')
             ->orderBy('stock')
@@ -170,10 +174,11 @@ class InventoryController extends Controller
         }
 
         /** @var User $user */
-        $user = auth('api')->user();
+        $user = JWTAuth::parseToken()->authenticate();
 
         $products = $user->products()
             ->with('category:id,name')
+            ->where('is_active', true)
             ->where('stock', 0)
             ->orderBy('name')
             ->paginate($request->integer('per_page', 15));

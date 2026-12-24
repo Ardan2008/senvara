@@ -8,7 +8,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class Expense extends Model
 {
     protected $fillable = [
-        'user_id',
         'name',
         'category',
         'description',
@@ -22,7 +21,7 @@ class Expense extends Model
     {
         return [
             'amount' => 'decimal:2',
-            'expense_date' => 'date',
+            'expense_date' => 'date:Y-m-d',
         ];
     }
 

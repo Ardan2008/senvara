@@ -8,7 +8,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class SaleItem extends Model
 {
     protected $fillable = [
-        'sale_id',
         'product_id',
         'product_name',
         'sku',
@@ -16,6 +15,7 @@ class SaleItem extends Model
         'selling_price',
         'quantity',
         'subtotal',
+        'discount_amount',
         'total_cost',
         'gross_profit',
     ];
@@ -27,6 +27,7 @@ class SaleItem extends Model
             'selling_price' => 'decimal:2',
             'quantity' => 'integer',
             'subtotal' => 'decimal:2',
+            'discount_amount' => 'decimal:2',
             'total_cost' => 'decimal:2',
             'gross_profit' => 'decimal:2',
         ];

@@ -4,13 +4,14 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Product;
-use App\Models\Sale;
+use App\Support\Money;
+use Brick\Math\BigInteger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Tymon\JWTAuth\Facades\JWTAuth;
 
 class SaleController extends Controller
@@ -40,11 +41,11 @@ class SaleController extends Controller
         $sales = $user->sales()
             ->withCount('items')
             ->when(
-                !empty($filters['search']),
+                ! empty($filters['search']),
                 fn ($query) => $query->where(
                     'invoice_number',
                     'like',
-                    '%' . $filters['search'] . '%'
+                    '%'.$filters['search'].'%'
                 )
             )
             ->latest('sold_at')
@@ -65,7 +66,7 @@ class SaleController extends Controller
         $user = JWTAuth::parseToken()->authenticate();
 
         $validator = Validator::make($request->all(), [
-            'items' => ['required', 'array', 'min:1'],
+            'items' => ['required', 'array', 'min:1', 'max:100'],
             'items.*.product_id' => [
                 'required',
                 'integer',
@@ -76,11 +77,22 @@ class SaleController extends Controller
                 'required',
                 'integer',
                 'min:1',
+                'max:10000',
             ],
             'discount' => [
                 'sometimes',
                 'numeric',
                 'min:0',
+                'max:9999999999999.99',
+                'decimal:0,2',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (
+                        is_float($value)
+                        && (! is_finite($value) || abs($value) >= Money::MAX_SAFE_FLOAT)
+                    ) {
+                        $fail('Large discount values must be provided as a string to preserve precision.');
+                    }
+                },
             ],
             'sold_at' => [
                 'sometimes',
@@ -97,6 +109,7 @@ class SaleController extends Controller
                 'sometimes',
                 'nullable',
                 'string',
+                'max:1000',
             ],
         ]);
 
@@ -110,177 +123,303 @@ class SaleController extends Controller
 
         $data = $validator->validated();
 
-        try {
-            $sale = DB::transaction(function () use ($user, $data) {
+        $sale = DB::transaction(function () use ($user, $data) {
+            $items = collect($data['items']);
 
-                $items = collect($data['items']);
+            $productIds = $items
+                ->pluck('product_id')
+                ->map(fn ($id) => (int) $id)
+                ->sort()
+                ->values();
 
-                $productIds = $items
-                    ->pluck('product_id')
-                    ->map(fn ($id) => (int) $id)
-                    ->sort()
-                    ->values();
+            // Kunci baris produk untuk mencegah transaksi
+            // bersamaan mengurangi stok yang sama.
+            $products = Product::query()
+                ->where('user_id', $user->id)
+                ->whereIn('id', $productIds)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
 
-                // Kunci baris produk untuk mencegah
-                // dua transaksi mengurangi stok bersamaan.
-                $products = Product::query()
-                    ->where('user_id', $user->id)
-                    ->whereIn('id', $productIds)
-                    ->orderBy('id')
-                    ->lockForUpdate()
-                    ->get()
-                    ->keyBy('id');
+            if ($products->count() !== $productIds->count()) {
+                throw ValidationException::withMessages([
+                    'items' => [
+                        'One or more products were not found.',
+                    ],
+                ]);
+            }
 
-                if ($products->count() !== $productIds->count()) {
+            // Semua nominal dihitung dalam satuan sen.
+            // BigInteger mencegah overflow integer PHP.
+            $subtotalCents = BigInteger::of('0');
+            $totalCostCents = BigInteger::of('0');
+            $preparedItems = [];
+
+            foreach ($items as $item) {
+                $product = $products->get(
+                    (int) $item['product_id']
+                );
+
+                $quantity = (int) $item['quantity'];
+
+                if (! $product->is_active) {
                     throw ValidationException::withMessages([
                         'items' => [
-                            'One or more products were not found.',
+                            "Product {$product->name} is inactive.",
                         ],
                     ]);
                 }
 
-                $subtotalCents = 0;
-                $totalCostCents = 0;
-                $preparedItems = [];
-
-                foreach ($items as $item) {
-                    $product = $products->get(
-                        (int) $item['product_id']
-                    );
-
-                    $quantity = (int) $item['quantity'];
-
-                    if (!$product->is_active) {
-                        throw ValidationException::withMessages([
-                            'items' => [
-                                "Product {$product->name} is inactive.",
-                            ],
-                        ]);
-                    }
-
-                    if ($product->stock < $quantity) {
-                        throw ValidationException::withMessages([
-                            'items' => [
-                                "Insufficient stock for {$product->name}. "
-                                . "Available stock: {$product->stock}.",
-                            ],
-                        ]);
-                    }
-
-                    $sellingPriceCents = (int) round(
-                        (float) $product->selling_price * 100
-                    );
-
-                    $costPriceCents = (int) round(
-                        (float) $product->cost_price * 100
-                    );
-
-                    $itemSubtotal = $sellingPriceCents * $quantity;
-                    $itemCost = $costPriceCents * $quantity;
-
-                    $subtotalCents += $itemSubtotal;
-                    $totalCostCents += $itemCost;
-
-                    $preparedItems[] = [
-                        'product' => $product,
-                        'quantity' => $quantity,
-                        'selling_price' => $sellingPriceCents,
-                        'cost_price' => $costPriceCents,
-                        'subtotal' => $itemSubtotal,
-                        'total_cost' => $itemCost,
-                    ];
-                }
-
-                $discountCents = (int) round(
-                    (float) ($data['discount'] ?? 0) * 100
-                );
-
-                if ($discountCents > $subtotalCents) {
+                if ($product->stock < $quantity) {
                     throw ValidationException::withMessages([
-                        'discount' => [
-                            'Discount cannot exceed the subtotal.',
+                        'items' => [
+                            "Insufficient stock for {$product->name}. "
+                            ."Available stock: {$product->stock}.",
                         ],
                     ]);
                 }
 
-                $totalCents = $subtotalCents - $discountCents;
-                $grossProfitCents = $totalCents - $totalCostCents;
-
-                $money = fn (int $cents) => number_format(
-                    $cents / 100,
-                    2,
-                    '.',
-                    ''
+                // Konversi harga ke sen tanpa floating point.
+                $sellingPriceCents = Money::toCents(
+                    (string) $product->selling_price
                 );
 
-                $sale = $user->sales()->create([
-                    'invoice_number' => 'SV-'
-                        . now()->format('YmdHis')
-                        . '-'
-                        . strtoupper(Str::random(6)),
+                $costPriceCents = Money::toCents(
+                    (string) $product->cost_price
+                );
 
-                    'sold_at' => $data['sold_at'] ?? now(),
+                // Hitung subtotal dan HPP item.
+                $itemSubtotal = $sellingPriceCents->multipliedBy(
+                    $quantity
+                );
 
-                    'subtotal' => $money($subtotalCents),
-                    'discount' => $money($discountCents),
-                    'total' => $money($totalCents),
-                    'total_cost' => $money($totalCostCents),
-                    'gross_profit' => $money($grossProfitCents),
+                $itemCost = $costPriceCents->multipliedBy(
+                    $quantity
+                );
 
-                    'payment_method' => $data['payment_method'] ?? null,
-                    'notes' => $data['notes'] ?? null,
-                ]);
-
-                foreach ($preparedItems as $prepared) {
-                    $product = $prepared['product'];
-                    $quantity = $prepared['quantity'];
-
-                    // Snapshot informasi produk saat transaksi.
-                    $sale->items()->create([
-                        'product_id' => $product->id,
-                        'product_name' => $product->name,
-                        'sku' => $product->sku,
-
-                        'cost_price' => $money(
-                            $prepared['cost_price']
-                        ),
-
-                        'selling_price' => $money(
-                            $prepared['selling_price']
-                        ),
-
-                        'quantity' => $quantity,
-
-                        'subtotal' => $money(
-                            $prepared['subtotal']
-                        ),
-
-                        'total_cost' => $money(
-                            $prepared['total_cost']
-                        ),
-
-                        'gross_profit' => $money(
-                            $prepared['subtotal']
-                            - $prepared['total_cost']
-                        ),
+                // Pastikan nominal setiap item tidak melebihi
+                // batas DECIMAL(15,2).
+                if (
+                    Money::exceedsMaximum($itemSubtotal)
+                    || Money::exceedsMaximum($itemCost)
+                ) {
+                    throw ValidationException::withMessages([
+                        'items' => [
+                            'An item amount exceeds the supported maximum.',
+                        ],
                     ]);
-
-                    // Pengurangan stok dalam transaksi database yang sama.
-                    $product->decrement('stock', $quantity);
                 }
 
-                return $sale;
+                $subtotalCents = $subtotalCents->plus(
+                    $itemSubtotal
+                );
+
+                $totalCostCents = $totalCostCents->plus(
+                    $itemCost
+                );
+
+                // Pastikan akumulasi transaksi tetap aman.
+                if (
+                    Money::exceedsMaximum($subtotalCents)
+                    || Money::exceedsMaximum($totalCostCents)
+                ) {
+                    throw ValidationException::withMessages([
+                        'items' => [
+                            'The transaction amount exceeds the supported maximum.',
+                        ],
+                    ]);
+                }
+
+                $preparedItems[] = [
+                    'product' => $product,
+                    'quantity' => $quantity,
+                    'selling_price' => $sellingPriceCents,
+                    'cost_price' => $costPriceCents,
+                    'subtotal' => $itemSubtotal,
+                    'total_cost' => $itemCost,
+                ];
+            }
+
+            // Konversi diskon ke sen.
+            $discountInput = $data['discount'] ?? '0';
+
+            if (is_float($discountInput) && abs($discountInput) >= Money::MAX_SAFE_FLOAT) {
+                throw ValidationException::withMessages([
+                    'discount' => [
+                        'Large discount values must be provided as a string to preserve precision.',
+                    ],
+                ]);
+            }
+
+            $discountCents = Money::toCents($discountInput);
+
+            if (Money::exceedsMaximum($discountCents)) {
+                throw ValidationException::withMessages([
+                    'discount' => [
+                        'Discount exceeds the supported maximum.',
+                    ],
+                ]);
+            }
+
+            if ($discountCents->compareTo($subtotalCents) > 0) {
+                throw ValidationException::withMessages([
+                    'discount' => [
+                        'Discount cannot exceed the subtotal.',
+                    ],
+                ]);
+            }
+
+            $totalCents = $subtotalCents->minus(
+                $discountCents
+            );
+
+            // Alokasi diskon proporsional menggunakan
+            // pembagian presisi penuh.
+            $discountAllocations = [];
+            $allocatedDiscountCents = BigInteger::of('0');
+
+            foreach ($preparedItems as $index => $prepared) {
+                if ($subtotalCents->compareTo(0) > 0) {
+                    $numerator = $discountCents->multipliedBy(
+                        $prepared['subtotal']
+                    );
+
+                    $baseShare = $numerator->quotient(
+                        $subtotalCents
+                    );
+
+                    $remainder = $numerator->remainder(
+                        $subtotalCents
+                    );
+                } else {
+                    // Jika subtotal nol, diskon juga pasti nol.
+                    $baseShare = BigInteger::of('0');
+                    $remainder = BigInteger::of('0');
+                }
+
+                $discountAllocations[] = [
+                    'index' => $index,
+                    'discount' => $baseShare,
+                    'remainder' => $remainder,
+                ];
+
+                $allocatedDiscountCents =
+                    $allocatedDiscountCents->plus($baseShare);
+            }
+
+            // Sisa pembulatan diberikan kepada item
+            // dengan pecahan terbesar.
+            usort($discountAllocations, function ($a, $b) {
+                $comparison = $b['remainder']->compareTo(
+                    $a['remainder']
+                );
+
+                return $comparison !== 0
+                    ? $comparison
+                    : $a['index'] <=> $b['index'];
             });
 
-            return response()->json([
-                'status' => 'success',
-                'message' => 'Sale created successfully.',
-                'data' => $sale->load('items'),
-            ], 201);
+            $remainingDiscountCents = $discountCents->minus(
+                $allocatedDiscountCents
+            );
 
-        } catch (ValidationException $exception) {
-            throw $exception;
-        }
+            // Sisa selalu lebih kecil daripada jumlah item.
+            $remaining = (int) $remainingDiscountCents->toBase(10);
+
+            for ($i = 0; $i < $remaining; $i++) {
+                $discountAllocations[$i]['discount'] =
+                    $discountAllocations[$i]['discount']->plus(1);
+            }
+
+            // Masukkan hasil alokasi ke data item.
+            foreach ($discountAllocations as $allocation) {
+                $preparedItems[$allocation['index']]['discount'] =
+                    $allocation['discount'];
+            }
+
+            // Total laba transaksi setelah diskon.
+            $grossProfitCents = $totalCents->minus(
+                $totalCostCents
+            );
+
+            // Formatter nominal untuk penyimpanan DECIMAL(15,2).
+            $money = fn (BigInteger $cents) => Money::fromCents($cents);
+
+            // Simpan transaksi utama.
+            $sale = $user->sales()->create([
+                'invoice_number' => 'SV-'
+                    .now()->format('YmdHis')
+                    .'-'
+                    .strtoupper(Str::random(6)),
+
+                'sold_at' => $data['sold_at'] ?? now(),
+
+                'subtotal' => $money($subtotalCents),
+                'discount' => $money($discountCents),
+                'total' => $money($totalCents),
+                'total_cost' => $money($totalCostCents),
+                'gross_profit' => $money($grossProfitCents),
+
+                'payment_method' => $data['payment_method'] ?? null,
+                'notes' => $data['notes'] ?? null,
+            ]);
+
+            foreach ($preparedItems as $prepared) {
+                $product = $prepared['product'];
+                $quantity = $prepared['quantity'];
+
+                // Laba item setelah alokasi diskon.
+                $itemGrossProfit = $prepared['subtotal']
+                    ->minus($prepared['discount'])
+                    ->minus($prepared['total_cost']);
+
+                // Simpan snapshot produk dan perhitungan
+                // diskon serta laba saat transaksi.
+                $sale->items()->create([
+                    'product_id' => $product->id,
+                    'product_name' => $product->name,
+                    'sku' => $product->sku,
+
+                    'cost_price' => $money(
+                        $prepared['cost_price']
+                    ),
+
+                    'selling_price' => $money(
+                        $prepared['selling_price']
+                    ),
+
+                    'quantity' => $quantity,
+
+                    'subtotal' => $money(
+                        $prepared['subtotal']
+                    ),
+
+                    'discount_amount' => $money(
+                        $prepared['discount']
+                    ),
+
+                    'total_cost' => $money(
+                        $prepared['total_cost']
+                    ),
+
+                    'gross_profit' => $money(
+                        $itemGrossProfit
+                    ),
+                ]);
+
+                // Pengurangan stok dalam transaksi database yang sama.
+                $product->decrement('stock', $quantity);
+            }
+
+            return $sale;
+        });
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Sale created successfully.',
+            'data' => $sale->load('items'),
+        ], 201);
     }
 
     /**

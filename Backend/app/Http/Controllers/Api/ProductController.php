@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Support\Money;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -38,7 +39,7 @@ class ProductController extends Controller
         $products = $user->products()
             ->with('category:id,name')
             ->when(
-                !empty($filters['search']),
+                ! empty($filters['search']),
                 function ($query) use ($filters) {
                     $search = $filters['search'];
 
@@ -85,7 +86,8 @@ class ProductController extends Controller
                 'nullable',
                 'integer',
                 Rule::exists('categories', 'id')
-                    ->where('user_id', $user->id),
+                    ->where('user_id', $user->id)
+                    ->where('is_active', true),
             ],
             'name' => ['required', 'string', 'max:150'],
             'sku' => [
@@ -95,11 +97,33 @@ class ProductController extends Controller
                 Rule::unique('products', 'sku')
                     ->where('user_id', $user->id),
             ],
-            'description' => ['nullable', 'string'],
-            'cost_price' => ['required', 'numeric', 'min:0'],
-            'selling_price' => ['required', 'numeric', 'min:0'],
-            'stock' => ['sometimes', 'integer', 'min:0'],
-            'minimum_stock' => ['sometimes', 'integer', 'min:0'],
+            'description' => ['nullable', 'string', 'max:16000'],
+            'cost_price' => [
+                'required',
+                'numeric',
+                'decimal:0,2',
+                'min:0',
+                'max:9999999999999.99',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (is_float($value) && (! is_finite($value) || abs($value) >= Money::MAX_SAFE_FLOAT)) {
+                        $fail('Large monetary values must be provided as a string to preserve precision.');
+                    }
+                },
+            ],
+            'selling_price' => [
+                'required',
+                'numeric',
+                'decimal:0,2',
+                'min:0',
+                'max:9999999999999.99',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (is_float($value) && (! is_finite($value) || abs($value) >= Money::MAX_SAFE_FLOAT)) {
+                        $fail('Large monetary values must be provided as a string to preserve precision.');
+                    }
+                },
+            ],
+            'stock' => ['sometimes', 'integer', 'min:0', 'max:4294967295'],
+            'minimum_stock' => ['sometimes', 'integer', 'min:0', 'max:4294967295'],
             'unit' => ['sometimes', 'required', 'string', 'max:30'],
             'image' => ['nullable', 'string', 'max:255'],
             'is_active' => ['sometimes', 'boolean'],
@@ -156,8 +180,20 @@ class ProductController extends Controller
                 'sometimes',
                 'nullable',
                 'integer',
-                Rule::exists('categories', 'id')
-                    ->where('user_id', $user->id),
+                function (string $attribute, mixed $value, \Closure $fail) use ($user, $product): void {
+                    if ($value === null || (int) $value === (int) $product->category_id) {
+                        return;
+                    }
+
+                    $isActiveOwnerCategory = $user->categories()
+                        ->whereKey($value)
+                        ->where('is_active', true)
+                        ->exists();
+
+                    if (! $isActiveOwnerCategory) {
+                        $fail('The selected category is invalid or inactive.');
+                    }
+                },
             ],
             'name' => ['sometimes', 'required', 'string', 'max:150'],
             'sku' => [
@@ -169,11 +205,35 @@ class ProductController extends Controller
                     ->where('user_id', $user->id)
                     ->ignore($product->id),
             ],
-            'description' => ['sometimes', 'nullable', 'string'],
-            'cost_price' => ['sometimes', 'required', 'numeric', 'min:0'],
-            'selling_price' => ['sometimes', 'required', 'numeric', 'min:0'],
-            'stock' => ['sometimes', 'integer', 'min:0'],
-            'minimum_stock' => ['sometimes', 'integer', 'min:0'],
+            'description' => ['sometimes', 'nullable', 'string', 'max:16000'],
+            'cost_price' => [
+                'sometimes',
+                'required',
+                'numeric',
+                'decimal:0,2',
+                'min:0',
+                'max:9999999999999.99',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (is_float($value) && (! is_finite($value) || abs($value) >= Money::MAX_SAFE_FLOAT)) {
+                        $fail('Large monetary values must be provided as a string to preserve precision.');
+                    }
+                },
+            ],
+            'selling_price' => [
+                'sometimes',
+                'required',
+                'numeric',
+                'decimal:0,2',
+                'min:0',
+                'max:9999999999999.99',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (is_float($value) && (! is_finite($value) || abs($value) >= Money::MAX_SAFE_FLOAT)) {
+                        $fail('Large monetary values must be provided as a string to preserve precision.');
+                    }
+                },
+            ],
+            'stock' => ['sometimes', 'integer', 'min:0', 'max:4294967295'],
+            'minimum_stock' => ['sometimes', 'integer', 'min:0', 'max:4294967295'],
             'unit' => ['sometimes', 'required', 'string', 'max:30'],
             'image' => ['sometimes', 'nullable', 'string', 'max:255'],
             'is_active' => ['sometimes', 'boolean'],

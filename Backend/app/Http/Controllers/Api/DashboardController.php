@@ -4,11 +4,13 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\Money;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Tymon\JWTAuth\Facades\JWTAuth;
 
 class DashboardController extends Controller
 {
@@ -30,11 +32,11 @@ class DashboardController extends Controller
         }
 
         /** @var User $user */
-        $user = auth('api')->user();
+        $user = JWTAuth::parseToken()->authenticate();
 
         $period = $request->input('period', '7days');
 
-        $endDate = Carbon::today();
+        $endDate = Carbon::today(config('app.timezone'));
         $startDate = match ($period) {
             'today' => $endDate->copy(),
             '30days' => $endDate->copy()->subDays(29),
@@ -58,14 +60,14 @@ class DashboardController extends Controller
 
         // Expense summary.
         $totalExpenses = $user->expenses()
-            ->whereBetween('expense_date', [
-                $startDate->toDateString(),
-                $endDate->toDateString(),
-            ])
+            ->whereDate('expense_date', '>=', $startDate->toDateString())
+            ->whereDate('expense_date', '<=', $endDate->toDateString())
             ->sum('amount');
 
-        $grossProfit = (float) $salesSummary->gross_profit;
-        $totalExpenses = (float) $totalExpenses;
+        $totalSalesCents = Money::toSignedCents($salesSummary->total_sales);
+        $grossProfitCents = Money::toSignedCents($salesSummary->gross_profit);
+        $totalExpensesCents = Money::toSignedCents($totalExpenses);
+        $estimatedNetProfitCents = $grossProfitCents->minus($totalExpensesCents);
 
         // Daily sales chart.
         $dailySales = (clone $sales)
@@ -76,7 +78,13 @@ class DashboardController extends Controller
             ')
             ->groupBy(DB::raw('DATE(sold_at)'))
             ->orderBy('date')
-            ->get();
+            ->get()
+            ->map(fn ($row) => [
+                'date' => (string) $row->date,
+                'total_transactions' => (int) $row->total_transactions,
+                'total_sales' => Money::fromCents(Money::toSignedCents($row->total_sales)),
+            ])
+            ->values();
 
         // Top five products by quantity sold.
         $topProducts = DB::table('sale_items')
@@ -87,14 +95,28 @@ class DashboardController extends Controller
                 $endDateTime,
             ])
             ->selectRaw('
+                sale_items.product_id,
                 sale_items.product_name,
+                sale_items.sku,
                 SUM(sale_items.quantity) as total_quantity,
-                SUM(sale_items.subtotal) as total_sales
+                SUM(sale_items.subtotal - sale_items.discount_amount) as total_sales
             ')
-            ->groupBy('sale_items.product_name')
+            ->groupBy(
+                'sale_items.product_id',
+                'sale_items.product_name',
+                'sale_items.sku'
+            )
             ->orderByDesc('total_quantity')
             ->limit(5)
-            ->get();
+            ->get()
+            ->map(fn ($product) => [
+                'product_id' => $product->product_id !== null ? (int) $product->product_id : null,
+                'product_name' => $product->product_name,
+                'sku' => $product->sku,
+                'total_quantity' => (int) $product->total_quantity,
+                'total_sales' => Money::fromCents(Money::toSignedCents($product->total_sales)),
+            ])
+            ->values();
 
         // Inventory summary: active products only.
         $activeProducts = $user->products()
@@ -121,11 +143,11 @@ class DashboardController extends Controller
                     'end_date' => $endDate->toDateString(),
                 ],
                 'summary' => [
-                    'total_sales' => (float) $salesSummary->total_sales,
+                    'total_sales' => Money::fromCents($totalSalesCents),
                     'total_transactions' => (int) $salesSummary->total_transactions,
-                    'gross_profit' => $grossProfit,
-                    'total_expenses' => $totalExpenses,
-                    'estimated_net_profit' => $grossProfit - $totalExpenses,
+                    'gross_profit' => Money::fromCents($grossProfitCents),
+                    'total_expenses' => Money::fromCents($totalExpensesCents),
+                    'estimated_net_profit' => Money::fromCents($estimatedNetProfitCents),
                 ],
                 'daily_sales' => $dailySales,
                 'top_products' => $topProducts,

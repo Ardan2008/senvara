@@ -1,0 +1,363 @@
+<script setup lang="ts">
+import { ref } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Eye,
+  EyeOff,
+  LockKeyhole,
+  Mail,
+  Sparkles,
+} from "lucide-vue-next";
+import axios from "axios";
+
+import { useAuthStore } from "@/stores/auth";
+
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+
+const authStore = useAuthStore();
+const route = useRoute();
+const router = useRouter();
+
+const email = ref("");
+const password = ref("");
+const showPassword = ref(false);
+
+const feedback = ref(
+  route.query.registered === "1"
+    ? "Your account has been created successfully. Please sign in."
+    : "",
+);
+
+const feedbackType = ref<"success" | "error">(
+  route.query.registered === "1" ? "success" : "error",
+);
+
+function getRedirectDestination(): string {
+  const redirect = route.query.redirect;
+
+  if (
+    typeof redirect === "string" &&
+    redirect.startsWith("/") &&
+    !redirect.startsWith("//") &&
+    !redirect.includes("\\")
+  ) {
+    const resolvedRoute = router.resolve(redirect);
+
+    if (
+      resolvedRoute.matched.length > 0 &&
+      resolvedRoute.path !== "/login" &&
+      resolvedRoute.path !== "/register"
+    ) {
+      return redirect;
+    }
+  }
+
+  return "/app/dashboard";
+}
+
+function getErrorMessage(error: unknown): string {
+  if (axios.isAxiosError(error)) {
+    const response = error.response;
+
+    if (response?.status === 401) {
+      return "Invalid email address or password.";
+    }
+
+    if (response?.status === 422) {
+      const errors = response.data?.errors;
+
+      if (errors && typeof errors === "object") {
+        const firstError = Object.values(errors)
+          .flat()
+          .find((message) => typeof message === "string");
+
+        if (firstError) {
+          return firstError;
+        }
+      }
+
+      return "Please check your login details.";
+    }
+
+    if (response?.status === 429) {
+      return "Too many login attempts. Please try again later.";
+    }
+
+    if (!response) {
+      return "Unable to connect to the server. Please try again.";
+    }
+
+    return (
+      response.data?.message ||
+      "Login failed. Please try again."
+    );
+  }
+
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  return "An unexpected error occurred.";
+}
+
+async function handleSubmit() {
+  feedback.value = "";
+
+  try {
+    await authStore.login({
+      email: email.value,
+      password: password.value,
+    });
+
+    password.value = "";
+
+    await router.replace(getRedirectDestination());
+  } catch (error) {
+    feedbackType.value = "error";
+    feedback.value = getErrorMessage(error);
+  }
+}
+</script>
+
+<template>
+  <main class="grid min-h-screen bg-background lg:grid-cols-2">
+    <!-- Brand Panel -->
+    <section
+      class="relative hidden overflow-hidden bg-brand-navy px-12 py-12 lg:flex lg:flex-col lg:justify-between xl:px-20"
+    >
+      <div
+        class="pointer-events-none absolute -right-40 top-20 size-120 rounded-full bg-brand-cyan/20 blur-3xl"
+      />
+      <div
+        class="pointer-events-none absolute -bottom-48 -left-40 size-120 rounded-full bg-brand-blue/30 blur-3xl"
+      />
+
+      <RouterLink to="/" class="relative inline-flex w-fit">
+        <span class="text-3xl font-extrabold tracking-tight text-white">
+          SENVARA
+        </span>
+      </RouterLink>
+
+      <div class="relative max-w-xl py-16">
+        <div
+          class="mb-7 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-sm font-medium text-cyan-100"
+        >
+          <Sparkles class="size-4 text-brand-cyan" />
+          Smarter Business Management
+        </div>
+
+        <h1
+          class="text-4xl font-extrabold leading-tight tracking-tight text-white xl:text-5xl"
+        >
+          Welcome Back to
+          <span class="text-brand-cyan">Smarter Business.</span>
+        </h1>
+
+        <p class="mt-6 max-w-lg text-base leading-8 text-blue-100/75">
+          Manage your operations, understand your business performance, and make
+          informed decisions with SENVARA.
+        </p>
+
+        <div class="mt-12 space-y-5">
+          <div class="flex items-center gap-4">
+            <div
+              class="flex size-10 items-center justify-center rounded-xl bg-white/10 text-brand-cyan"
+            >
+              <LockKeyhole class="size-5" />
+            </div>
+            <p class="text-sm font-medium text-blue-100/90">
+              Your business workspace, in one place.
+            </p>
+          </div>
+
+          <div class="flex items-center gap-4">
+            <div
+              class="flex size-10 items-center justify-center rounded-xl bg-white/10 text-brand-cyan"
+            >
+              <Sparkles class="size-5" />
+            </div>
+            <p class="text-sm font-medium text-blue-100/90">
+              Practical insights with AI assistance.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <p class="relative text-xs text-blue-100/50">
+        © {{ new Date().getFullYear() }} SENVARA. All rights reserved.
+      </p>
+    </section>
+
+    <!-- Login Form -->
+    <section
+      class="flex min-h-screen items-center justify-center px-6 py-12 sm:px-10"
+    >
+      <div class="w-full max-w-md">
+        <RouterLink
+          to="/"
+          class="inline-flex items-center gap-2 text-sm font-medium text-slate-500 transition-colors hover:text-brand-blue"
+        >
+          <ArrowLeft class="size-4" />
+          Back to Home
+        </RouterLink>
+
+        <!-- Mobile Brand -->
+        <RouterLink to="/" class="mb-10 inline-flex lg:hidden">
+          <span class="text-2xl font-extrabold tracking-tight text-brand-navy">
+            SENVARA
+          </span>
+        </RouterLink>
+
+        <div class="mb-8">
+          <p class="text-sm font-semibold text-brand-blue">WELCOME BACK</p>
+
+          <h2
+            class="mt-3 text-3xl font-extrabold tracking-tight text-brand-navy"
+          >
+            Sign in to your account
+          </h2>
+
+          <p class="mt-3 text-sm leading-6 text-slate-500">
+            Enter your credentials to access your business workspace.
+          </p>
+        </div>
+
+        <Card class="border-slate-200 bg-white shadow-sm">
+          <CardHeader class="space-y-1 pb-5">
+            <CardTitle class="text-lg text-brand-navy">
+              Sign In
+            </CardTitle>
+
+            <CardDescription>
+              Use your registered email and password.
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent>
+            <form class="space-y-5" @submit.prevent="handleSubmit">
+              <!-- Email -->
+              <div class="space-y-2">
+                <Label for="email" class="text-sm font-semibold text-slate-700">
+                  Email Address
+                </Label>
+
+                <div class="relative">
+                  <Mail
+                    class="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400"
+                  />
+
+                  <Input
+                    id="email"
+                    v-model.trim="email"
+                    type="email"
+                    placeholder="you@example.com"
+                    autocomplete="email"
+                    required
+                    class="h-12 pl-10"
+                  />
+                </div>
+              </div>
+
+              <!-- Password -->
+              <div class="space-y-2">
+                <Label
+                  for="password"
+                  class="text-sm font-semibold text-slate-700"
+                >
+                  Password
+                </Label>
+
+                <div class="relative">
+                  <LockKeyhole
+                    class="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400"
+                  />
+
+                  <Input
+                    id="password"
+                    v-model="password"
+                    :type="showPassword ? 'text' : 'password'"
+                    placeholder="Enter your password"
+                    autocomplete="current-password"
+                    required
+                    class="h-12 pl-10 pr-12"
+                  />
+
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    :aria-label="
+                      showPassword ? 'Hide password' : 'Show password'
+                    "
+                    class="absolute right-1 top-1/2 size-9 -translate-y-1/2 text-slate-400 hover:text-brand-blue"
+                    @click="showPassword = !showPassword"
+                  >
+                    <EyeOff v-if="showPassword" class="size-4" />
+                    <Eye v-else class="size-4" />
+                  </Button>
+                </div>
+              </div>
+
+              <!-- Feedback -->
+              <Alert
+                v-if="feedback"
+                :class="
+                  feedbackType === 'error'
+                    ? 'border-destructive/30 bg-destructive/5 text-destructive'
+                    : 'border-brand-blue/20 bg-brand-ice text-brand-blue'
+                "
+                :role="feedbackType === 'error' ? 'alert' : 'status'"
+              >
+                <AlertDescription>
+                  {{ feedback }}
+                </AlertDescription>
+              </Alert>
+
+              <!-- Submit -->
+              <Button
+                type="submit"
+                :disabled="authStore.isLoading"
+                class="h-12 w-full gap-2 bg-brand-blue font-semibold text-white shadow-sm transition-all hover:bg-brand-navy"
+              >
+                {{ authStore.isLoading ? "Signing In..." : "Sign In" }}
+
+                <ArrowRight
+                  v-if="!authStore.isLoading"
+                  class="size-4"
+                />
+              </Button>
+            </form>
+
+            <div class="my-6 border-t border-slate-100" />
+
+            <p class="text-center text-sm text-slate-500">
+              Don't have an account?
+              <RouterLink
+                to="/register"
+                class="font-semibold text-brand-blue transition-colors hover:text-brand-navy"
+              >
+                Create Account
+              </RouterLink>
+            </p>
+          </CardContent>
+        </Card>
+
+        <p class="mt-8 text-center text-xs leading-6 text-slate-400">
+          By continuing, you agree to use SENVARA responsibly.
+        </p>
+      </div>
+    </section>
+  </main>
+</template>
