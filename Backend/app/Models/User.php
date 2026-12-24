@@ -11,6 +11,16 @@ class User extends Authenticatable implements JWTSubject
 {
     use HasFactory;
 
+    public const ROLE_PLATFORM_OWNER = 'platform_owner';
+
+    public const ROLE_PLATFORM_ADMIN = 'platform_admin';
+
+    public const ROLE_BUSINESS_OWNER = 'business_owner';
+
+    public const STATUS_ACTIVE = 'active';
+
+    public const STATUS_INACTIVE = 'inactive';
+
     protected $fillable = [
         'name',
         'email',
