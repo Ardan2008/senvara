@@ -39,11 +39,11 @@ const displayStatistics = computed(() => (
           Dashboard
         </h1>
         <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
-          A starting point for platform-wide account and activity monitoring.
+          Aggregate Business Owner account status and platform activity overview.
         </p>
       </div>
       <Badge variant="secondary" class="w-fit border border-[#DCE9FA] bg-white text-[#2457B8]">
-        Placeholder overview
+        {{ statisticsState === "ready" ? "Aggregate summary" : "Presentation preview" }}
       </Badge>
     </div>
 
@@ -70,7 +70,7 @@ const displayStatistics = computed(() => (
           </div>
           <p class="text-sm font-semibold text-[#172B67]">Platform activity is not connected yet</p>
           <p class="mt-1 max-w-lg text-xs leading-5 text-slate-500">
-            Activity information will appear here when platform monitoring data is available.
+            No platform-wide activity source is available yet. Activity information will appear here when one is connected.
           </p>
         </div>
       </CardContent>

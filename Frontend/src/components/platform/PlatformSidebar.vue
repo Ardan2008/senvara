@@ -6,6 +6,7 @@ import {
   LayoutDashboard,
   Shield,
 } from "lucide-vue-next"
+import { Badge } from "@/components/ui/badge"
 
 const navigation = [
   { label: "Dashboard", icon: LayoutDashboard, current: true },
@@ -31,7 +32,7 @@ const navigation = [
         <div
           v-if="item.current"
           aria-current="page"
-          class="flex h-11 items-center gap-3 rounded-xl bg-[#2457B8] px-3 text-sm font-medium text-white shadow-sm shadow-blue-900/15"
+          class="flex h-11 items-center gap-3 rounded-xl bg-[#2457B8] px-3 text-sm font-semibold text-white shadow-sm shadow-blue-900/15 ring-1 ring-inset ring-[#16A6E0]/35"
         >
           <component :is="item.icon" class="size-4.75 shrink-0" :stroke-width="2" aria-hidden="true" />
           <span>{{ item.label }}</span>
@@ -40,17 +41,20 @@ const navigation = [
           v-else
           type="button"
           disabled
-          :aria-label="`${item.label}, not available yet`"
-          class="flex h-11 w-full cursor-not-allowed items-center gap-3 rounded-xl px-3 text-left text-sm font-medium text-slate-400"
+          :aria-label="`${item.label}, not available`"
+          class="flex h-11 w-full cursor-not-allowed items-center gap-3 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3 text-left text-sm font-medium text-slate-500"
         >
           <component :is="item.icon" class="size-4.75 shrink-0" :stroke-width="2" aria-hidden="true" />
-          <span>{{ item.label }}</span>
+          <span class="min-w-0 flex-1 truncate">{{ item.label }}</span>
+          <Badge variant="outline" class="border-slate-200 bg-white px-1.5 py-0 text-[10px] font-medium text-slate-500">
+            Unavailable
+          </Badge>
         </button>
       </template>
     </nav>
 
-    <div class="shrink-0 border-t border-border p-4">
-      <p class="text-xs font-medium text-slate-500">Platform account access will be connected in a later phase.</p>
+    <div class="shrink-0 border-t border-border bg-[#F8FBFF] p-4">
+      <p class="text-xs leading-5 text-slate-600">Platform account access is not connected.</p>
     </div>
   </aside>
 </template>
