@@ -1,13 +1,33 @@
 <script setup lang="ts">
-import { Activity, Building2, CircleCheck, CircleOff } from "lucide-vue-next"
+import { computed } from "vue"
+import { Activity } from "lucide-vue-next"
+import PlatformAccountStatisticsCards from "@/components/platform/PlatformAccountStatisticsCards.vue"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { adaptPlatformBusinessAccountStatistics } from "@/services/platformMonitoring"
+import type { PlatformBusinessAccountStatistics, PlatformStatisticsState } from "@/types/platformMonitoring"
 
-const metrics = [
-  { label: "Business accounts", icon: Building2 },
-  { label: "Active accounts", icon: CircleCheck },
-  { label: "Inactive accounts", icon: CircleOff },
-]
+const props = withDefaults(defineProps<{
+  statistics?: PlatformBusinessAccountStatistics | null
+  statisticsState?: PlatformStatisticsState
+}>(), {
+  statistics: null,
+  statisticsState: "unavailable",
+})
+
+const statistics = computed(() => adaptPlatformBusinessAccountStatistics(props.statistics))
+
+const statisticsState = computed<PlatformStatisticsState>(() => {
+  if (props.statisticsState === "loading" || props.statisticsState === "error") {
+    return props.statisticsState
+  }
+
+  return statistics.value ? "ready" : "unavailable"
+})
+
+const displayStatistics = computed(() => (
+  statisticsState.value === "ready" ? statistics.value : null
+))
 </script>
 
 <template>
@@ -27,22 +47,10 @@ const metrics = [
       </Badge>
     </div>
 
-    <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-      <Card v-for="metric in metrics" :key="metric.label" class="gap-4 border-[#D8E5F2] py-5">
-        <CardHeader class="flex grid-cols-[1fr_auto] items-start gap-3 px-5">
-          <div>
-            <CardDescription>{{ metric.label }}</CardDescription>
-            <CardTitle class="mt-3 text-3xl font-bold text-[#172B67]" aria-label="Not available">—</CardTitle>
-          </div>
-          <div class="flex size-10 items-center justify-center rounded-xl bg-[#E8F1FF] text-[#2457B8]">
-            <component :is="metric.icon" class="size-5" aria-hidden="true" />
-          </div>
-        </CardHeader>
-        <CardContent class="px-5">
-          <p class="text-xs text-slate-500">Awaiting the platform data API</p>
-        </CardContent>
-      </Card>
-    </div>
+    <PlatformAccountStatisticsCards
+      :statistics="displayStatistics"
+      :state="statisticsState"
+    />
 
     <Card class="border-[#D8E5F2]">
       <CardHeader class="flex grid-cols-[1fr_auto] items-start gap-3">
