@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import axios from 'axios'
 import { AlertCircle, Check, CircleHelp, Lightbulb, LoaderCircle, RefreshCw, Sparkles, X } from 'lucide-vue-next'
 import { RouterLink } from 'vue-router'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -18,8 +19,12 @@ import {
   markRecommendationReviewed,
 } from '@/services/recommendations'
 import type { BusinessRecommendation, RecommendationPriority, RecommendationStatus, RecommendationType } from '@/types/recommendation'
+import { useConfirm } from '@/composables/useConfirm'
+import { useNotification } from '@/composables/useNotification'
 
 const recommendations = ref<BusinessRecommendation[]>([])
+const { confirm } = useConfirm()
+const notify = useNotification()
 const statusFilter = ref('all')
 const priorityFilter = ref('all')
 const typeFilter = ref('all')
@@ -29,8 +34,9 @@ const total = ref(0)
 const loading = ref(false)
 const generating = ref(false)
 const actionId = ref<number | null>(null)
+const activeAction = ref<'review' | 'dismiss' | 'generate' | null>(null)
+const isConfirming = ref(false)
 const errorMessage = ref('')
-const feedback = ref('')
 let loadVersion = 0
 const hasFilters = computed(() => statusFilter.value !== 'all' || priorityFilter.value !== 'all' || typeFilter.value !== 'all')
 
@@ -111,8 +117,9 @@ async function loadRecommendations() {
     page.value = result.current_page
     lastPage.value = result.last_page
     total.value = result.total
-  } catch {
+  } catch (error) {
     if (version !== loadVersion) return
+    if (axios.isAxiosError(error) && error.response?.status === 401) return
     errorMessage.value = 'Unable to load business recommendations. Please try again.'
     recommendations.value = []
   } finally {
@@ -121,35 +128,81 @@ async function loadRecommendations() {
 }
 
 async function generate() {
-  if (generating.value) return
-  generating.value = true
-  feedback.value = ''
+  if (generating.value || isConfirming.value || actionId.value !== null) return
   errorMessage.value = ''
+  isConfirming.value = true
+  activeAction.value = 'generate'
+  let confirmed = false
+  try {
+    confirmed = await confirm({
+      title: 'Generate recommendations?',
+      description: 'This creates advisory recommendations from your existing business data. It does not change products or other business records.',
+      confirmLabel: 'Generate recommendations',
+      cancelLabel: 'Cancel',
+    })
+  } finally {
+    isConfirming.value = false
+  }
+  if (!confirmed) {
+    activeAction.value = null
+    return
+  }
+
+  generating.value = true
   try {
     const result = await generateRecommendations()
-    feedback.value = result.message
+    notify.success(result.data.created_count === 1 ? '1 recommendation generated.' : `${result.data.created_count} recommendations generated.`)
     page.value = 1
     await loadRecommendations()
-  } catch {
-    errorMessage.value = 'Unable to generate recommendations. Please try again.'
+  } catch (error) {
+    if (!(axios.isAxiosError(error) && error.response?.status === 401)) {
+      notify.error('Unable to generate recommendations. Please try again.')
+    }
   } finally {
     generating.value = false
+    activeAction.value = null
   }
 }
 
 async function updateStatus(item: BusinessRecommendation, action: 'review' | 'dismiss') {
-  if (actionId.value !== null || item.status !== 'pending') return
+  if (actionId.value !== null || isConfirming.value || generating.value || item.status !== 'pending') return
   actionId.value = item.id
+  activeAction.value = action
   errorMessage.value = ''
+  isConfirming.value = true
+  let confirmed = false
+  try {
+    confirmed = await confirm({
+      title: action === 'review' ? 'Mark recommendation as reviewed?' : 'Dismiss this recommendation?',
+      description: action === 'review'
+        ? 'This updates the recommendation status only. It does not apply the suggested business action.'
+        : 'This removes the recommendation from pending review. It does not apply the suggested business action.',
+      confirmLabel: action === 'review' ? 'Mark as reviewed' : 'Dismiss recommendation',
+      cancelLabel: 'Cancel',
+      variant: action === 'dismiss' ? 'destructive' : 'default',
+      summary: [`Recommendation: ${item.title}`, `Type: ${typeLabels[item.recommendation_type]}`, `Suggested action: ${item.description}`].join(' · '),
+    })
+  } finally {
+    isConfirming.value = false
+  }
+  if (!confirmed) {
+    actionId.value = null
+    activeAction.value = null
+    return
+  }
+
   try {
     if (action === 'review') await markRecommendationReviewed(item.id)
     else await dismissRecommendation(item.id)
-    feedback.value = action === 'review' ? 'Recommendation marked as reviewed.' : 'Recommendation dismissed.'
+    notify.success(action === 'review' ? 'Recommendation marked as reviewed.' : 'Recommendation dismissed.')
     await loadRecommendations()
-  } catch {
-    errorMessage.value = 'Unable to update this recommendation. It may already have changed. Refresh and try again.'
+  } catch (error) {
+    if (!(axios.isAxiosError(error) && error.response?.status === 401)) {
+      notify.error('Unable to update this recommendation. It may already have changed. Refresh and try again.')
+    }
   } finally {
     actionId.value = null
+    activeAction.value = null
   }
 }
 
@@ -182,14 +235,13 @@ onMounted(() => { void loadRecommendations() })
       </div>
       <div class="flex shrink-0 gap-2">
         <Button type="button" variant="outline" class="gap-2" :disabled="loading || generating" @click="loadRecommendations"><RefreshCw class="size-4" :class="loading ? 'animate-spin' : ''" />Refresh</Button>
-        <Button type="button" class="gap-2 bg-[#2457B8] hover:bg-[#1f4d9f]" :disabled="generating || loading" @click="generate"><LoaderCircle v-if="generating" class="size-4 animate-spin" /><Sparkles v-else class="size-4" />Generate Recommendations</Button>
+        <Button type="button" class="gap-2 bg-[#2457B8] hover:bg-[#1f4d9f]" :disabled="generating || loading || isConfirming || actionId !== null" :aria-busy="generating" @click="generate"><LoaderCircle v-if="generating || (isConfirming && activeAction === 'generate')" class="size-4 animate-spin motion-reduce:animate-none" /><Sparkles v-else class="size-4" />{{ generating ? 'Generating...' : 'Generate Recommendations' }}</Button>
       </div>
     </header>
 
     <Alert class="border-blue-200 bg-blue-50/70"><CircleHelp class="size-4 text-[#2457B8]" /><AlertTitle class="text-[#172B67]">Advisory only</AlertTitle><AlertDescription>Reviewing or dismissing a recommendation does not approve or perform a business action.</AlertDescription></Alert>
 
     <Alert v-if="errorMessage" variant="destructive"><AlertCircle class="size-4" /><AlertTitle>Unable to complete the request</AlertTitle><AlertDescription>{{ errorMessage }}</AlertDescription></Alert>
-    <p v-if="feedback" class="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800" role="status" aria-live="polite">{{ feedback }}</p>
 
     <section class="rounded-xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4" aria-label="Recommendation filters">
       <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
@@ -244,8 +296,8 @@ onMounted(() => { void loadRecommendations() })
             </div>
           </div>
           <div v-if="item.status === 'pending'" class="flex shrink-0 gap-2 sm:flex-col">
-            <Button type="button" variant="outline" size="sm" class="gap-1.5" :disabled="actionId !== null" @click="updateStatus(item, 'review')"><LoaderCircle v-if="actionId === item.id" class="size-3.5 animate-spin" /><Check v-else class="size-3.5" />Mark as Reviewed</Button>
-            <Button type="button" variant="ghost" size="sm" class="gap-1.5 text-slate-500 hover:text-red-700" :disabled="actionId !== null" @click="updateStatus(item, 'dismiss')"><X class="size-3.5" />Dismiss</Button>
+            <Button type="button" variant="outline" size="sm" class="gap-1.5" :disabled="actionId !== null || generating" :aria-busy="actionId === item.id && activeAction === 'review'" @click="updateStatus(item, 'review')"><LoaderCircle v-if="actionId === item.id && activeAction === 'review'" class="size-3.5 animate-spin motion-reduce:animate-none" /><Check v-else class="size-3.5" />Mark as Reviewed</Button>
+            <Button type="button" variant="ghost" size="sm" class="gap-1.5 text-slate-500 hover:text-red-700" :disabled="actionId !== null || generating" :aria-busy="actionId === item.id && activeAction === 'dismiss'" @click="updateStatus(item, 'dismiss')"><LoaderCircle v-if="actionId === item.id && activeAction === 'dismiss'" class="size-3.5 animate-spin motion-reduce:animate-none" /><X v-else class="size-3.5" />Dismiss</Button>
           </div>
         </div>
       </article>

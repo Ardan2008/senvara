@@ -4,16 +4,20 @@ import axios from 'axios'
 import { AlertCircle, Check, LoaderCircle, ShieldCheck, X } from 'lucide-vue-next'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useApprovalRequestSync } from '@/composables/useApprovalRequestSync'
+import { useConfirm } from '@/composables/useConfirm'
+import { useNotification } from '@/composables/useNotification'
 import { approveApprovalRequest, getApprovalRequest, rejectApprovalRequest } from '@/services/approvalRequests'
 import type { ApprovalRequest } from '@/types/approval'
 
 const props = defineProps<{ request: ApprovalRequest; refreshOnMount?: boolean }>()
-const emit = defineEmits<{ updated: [request: ApprovalRequest] }>()
+const emit = defineEmits<{ updated: [request: ApprovalRequest]; 'decision-completed': [] }>()
 
 const current = ref<ApprovalRequest>({ ...props.request })
-const confirmationAction = ref<'approve' | 'reject' | null>(null)
+const { confirm } = useConfirm()
+const notify = useNotification()
+const confirming = ref(false)
+const actionPending = ref<'approve' | 'reject' | null>(null)
 const loading = ref(false)
 const refreshing = ref(false)
 const errorMessage = ref('')
@@ -53,9 +57,11 @@ function formatQuantity(value: string | number) {
 function errorText(error: unknown) {
   if (axios.isAxiosError(error)) {
     const status = error.response?.status
-    if (status === 401) return 'Your session may have expired. Sign in again and retry.'
+    if (status === 401) return ''
+    if (status === 403) return 'You do not have permission to decide this request.'
     if (status === 409) return 'This request was already finalized or the product changed. The latest status has been refreshed.'
     if (status === 422) return 'The request could not be validated. Review the details and refresh the request.'
+    if (status === 404) return 'This approval request is no longer available.'
     if (status === 429) return 'Too many requests. Wait a moment and try again.'
     if (status && status >= 500) return 'The server could not process this request. Please try again.'
   }
@@ -76,54 +82,85 @@ async function refresh() {
 }
 
 async function openConfirmation(action: 'approve' | 'reject') {
-  if (loading.value || current.value.status !== 'pending') return
+  if (loading.value || refreshing.value || confirming.value || current.value.status !== 'pending') return
   errorMessage.value = ''
   refreshing.value = true
+  let requestLoaded = false
   try {
     current.value = await getApprovalRequest(current.value.id)
+    requestLoaded = true
     approvalSync.publish(current.value)
     emit('updated', current.value)
     if (current.value.status !== 'pending') {
       errorMessage.value = 'This request has already been finalized.'
       return
     }
-    confirmationAction.value = action
   } catch (error) {
     errorMessage.value = errorText(error)
   } finally {
     refreshing.value = false
   }
+
+  if (!requestLoaded || current.value.status !== 'pending' || errorMessage.value) return
+  confirming.value = true
+  let confirmed = false
+  try {
+    confirmed = await confirm({
+      title: action === 'approve' ? 'Approve this action?' : 'Reject this request?',
+      description: action === 'approve'
+        ? 'Approval applies the exact proposed change to the product.'
+        : 'Rejecting this request leaves product data unchanged.',
+      confirmLabel: action === 'approve' ? 'Confirm approval' : 'Confirm rejection',
+      cancelLabel: 'Cancel',
+      variant: action === 'reject' ? 'destructive' : 'default',
+      summary: [
+        `Product: ${current.value.product_name}`,
+        `Action: ${actionLabel.value}`,
+        `Change: ${nextActionText.value}`,
+        `Reason: ${current.value.reason}`,
+      ].join(' · '),
+    })
+  } finally {
+    confirming.value = false
+  }
+  if (confirmed) await confirmAction(action)
 }
 
-async function confirmAction() {
-  const action = confirmationAction.value
-  if (!action || loading.value || current.value.status !== 'pending') return
+async function confirmAction(action: 'approve' | 'reject') {
+  if (loading.value || current.value.status !== 'pending') return
   loading.value = true
+  actionPending.value = action
   errorMessage.value = ''
   try {
-    current.value = action === 'approve'
+    const updated = action === 'approve'
       ? await approveApprovalRequest(current.value.id)
       : await rejectApprovalRequest(current.value.id)
-    approvalSync.publish(current.value)
+    current.value = updated
+    approvalSync.publish(updated)
+    notify.success(action === 'approve' ? 'Approval recorded successfully.' : 'Request rejected successfully.')
+    try {
+      current.value = await getApprovalRequest(current.value.id)
+      approvalSync.publish(current.value)
+    } catch {
+      // Keep the authoritative response returned by the decision endpoint.
+    }
     emit('updated', current.value)
-    confirmationAction.value = null
+    emit('decision-completed')
   } catch (error) {
-    errorMessage.value = errorText(error)
+    if (!(axios.isAxiosError(error) && error.response?.status === 401)) {
+      notify.error(errorText(error))
+    }
     try {
       current.value = await getApprovalRequest(current.value.id)
       approvalSync.publish(current.value)
       emit('updated', current.value)
-      if (current.value.status !== 'pending') confirmationAction.value = null
     } catch {
-      // Preserve the action error if refreshing the request also fails.
+      // Keep the local request unchanged when refresh also fails.
     }
   } finally {
     loading.value = false
+    actionPending.value = null
   }
-}
-
-function closeConfirmation(open: boolean) {
-  if (!open && !loading.value) confirmationAction.value = null
 }
 
 function replaceRequest(request: ApprovalRequest) {
@@ -151,27 +188,8 @@ defineExpose({ replaceRequest, refresh })
     </div>
 
     <div v-if="current.status === 'pending'" class="flex flex-wrap gap-2">
-      <Button type="button" size="sm" class="gap-2 bg-emerald-700 hover:bg-emerald-800" :disabled="loading || refreshing" @click.stop="openConfirmation('approve')"><Check class="size-4" />Approve action</Button>
-      <Button type="button" variant="outline" size="sm" class="gap-2 border-red-200 text-red-700 hover:bg-red-50" :disabled="loading || refreshing" @click.stop="openConfirmation('reject')"><X class="size-4" />Reject request</Button>
+      <Button type="button" size="sm" class="gap-2 bg-emerald-700 hover:bg-emerald-800" :disabled="loading || refreshing || confirming" :aria-busy="actionPending === 'approve'" @click.stop="openConfirmation('approve')"><LoaderCircle v-if="actionPending === 'approve'" class="size-4 animate-spin motion-reduce:animate-none" /><Check v-else class="size-4" />Approve action</Button>
+      <Button type="button" variant="outline" size="sm" class="gap-2 border-red-200 text-red-700 hover:bg-red-50" :disabled="loading || refreshing || confirming" :aria-busy="actionPending === 'reject'" @click.stop="openConfirmation('reject')"><LoaderCircle v-if="actionPending === 'reject'" class="size-4 animate-spin motion-reduce:animate-none" /><X v-else class="size-4" />Reject request</Button>
     </div>
-
-    <Dialog :open="confirmationAction !== null" @update:open="closeConfirmation">
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{{ confirmationAction === 'approve' ? 'Approve this action?' : 'Reject this request?' }}</DialogTitle>
-          <DialogDescription v-if="confirmationAction === 'approve'">Approval will apply the exact proposed change to the product.</DialogDescription>
-          <DialogDescription v-else>Rejecting this request will leave product data unchanged.</DialogDescription>
-        </DialogHeader>
-        <div class="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
-          <p class="font-semibold text-[#172B67]">{{ current.product_name }}</p>
-          <p class="mt-1 text-slate-600">{{ actionLabel }}: {{ nextActionText }}</p>
-          <p class="mt-2 break-words text-xs leading-5 text-slate-500">{{ current.reason }}</p>
-        </div>
-        <DialogFooter>
-          <Button type="button" variant="outline" :disabled="loading" @click.stop="closeConfirmation(false)">Cancel</Button>
-          <Button type="button" :variant="confirmationAction === 'reject' ? 'destructive' : 'default'" :disabled="loading" @click.stop="confirmAction"><LoaderCircle v-if="loading" class="mr-2 size-4 animate-spin" />{{ confirmationAction === 'approve' ? 'Confirm approval' : 'Confirm rejection' }}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   </div>
 </template>

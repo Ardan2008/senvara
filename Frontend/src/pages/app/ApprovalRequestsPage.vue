@@ -6,6 +6,7 @@ import { AlertCircle, ClipboardCheck, LoaderCircle, RefreshCw, SlidersHorizontal
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { activeConfirmation } from '@/composables/useConfirm'
 import ApprovalRequestActions from '@/components/features/approval/ApprovalRequestActions.vue'
 import { getApprovalRequest, getApprovalRequests } from '@/services/approvalRequests'
 import type { ApprovalActionType, ApprovalRequest, ApprovalRequestStatus } from '@/types/approval'
@@ -23,6 +24,7 @@ const detailsLoading = ref(false)
 const detailsError = ref('')
 const route = useRoute()
 const router = useRouter()
+const confirmationActive = computed(() => activeConfirmation.value !== null)
 let requestVersion = 0
 
 const hasFilters = computed(() => statusFilter.value !== '' || actionFilter.value !== '')
@@ -49,7 +51,7 @@ function statusStyle(status: ApprovalRequestStatus) {
 
 function apiError(error: unknown) {
   if (axios.isAxiosError(error)) {
-    if (error.response?.status === 401) return 'Your session may have expired. Sign in again and retry.'
+    if (error.response?.status === 401) return ''
     if (error.response?.status === 429) return 'Too many requests. Wait a moment and try again.'
     if (error.response?.status && error.response.status >= 500) return 'The server could not load approval requests. Please try again.'
   }
@@ -108,6 +110,7 @@ async function openDetails(request: ApprovalRequest) {
 
 async function handleDetailsOpenChange(open: boolean) {
   if (open) return
+  if (confirmationActive.value) return
   selected.value = null
   detailsError.value = ''
   if (route.query.request !== undefined) {
@@ -134,6 +137,10 @@ function onRequestUpdated(updated: ApprovalRequest) {
     }
   }
   if (selected.value?.id === updated.id) selected.value = updated
+}
+
+function onDecisionCompleted() {
+  void loadRequests()
 }
 
 function clearFilters() {
@@ -219,7 +226,7 @@ onMounted(() => { void loadRequests() })
           <div><p class="text-xs text-slate-500">Proposed value</p><p class="mt-0.5 font-semibold text-[#172B67]">{{ formatValue(request, request.proposed_value) }}</p></div>
           <p class="break-words text-xs leading-5 text-slate-600 sm:col-span-2"><span class="font-medium">Reason:</span> {{ request.reason }}</p>
         </div>
-        <ApprovalRequestActions :request="request" @updated="onRequestUpdated" />
+        <ApprovalRequestActions :request="request" @updated="onRequestUpdated" @decision-completed="onDecisionCompleted" />
       </article>
     </section>
 
@@ -238,7 +245,7 @@ onMounted(() => { void loadRequests() })
           <div class="grid grid-cols-2 gap-3"><div><p class="text-xs text-slate-500">Current value</p><p>{{ formatValue(selected, selected.current_value) }}</p></div><div><p class="text-xs text-slate-500">Proposed value</p><p class="font-semibold">{{ formatValue(selected, selected.proposed_value) }}</p></div></div>
           <div><p class="text-xs text-slate-500">Reason</p><p class="whitespace-pre-wrap break-words">{{ selected.reason }}</p></div>
           <div><p class="text-xs text-slate-500">Created</p><p>{{ formatDate(selected.created_at) }}</p></div>
-          <ApprovalRequestActions :request="selected" @updated="onRequestUpdated" />
+          <ApprovalRequestActions :request="selected" @updated="onRequestUpdated" @decision-completed="onDecisionCompleted" />
         </div>
       </DialogContent>
     </Dialog>

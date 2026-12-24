@@ -7,6 +7,8 @@ import ConversationSidebar from '@/components/features/ai/ConversationSidebar.vu
 import AIResponseRenderer from '@/components/features/ai/AIResponseRenderer.vue'
 import AIApprovalProposalCard from '@/components/features/approval/AIApprovalProposalCard.vue'
 import { sendAIMessage, editAIMessage, getAIConversations, getAIConversation, searchAIConversations, setAIConversationPinned, renameAIConversation, deleteAIConversation } from '@/services/ai'
+import { useConfirm } from '@/composables/useConfirm'
+import { useNotification } from '@/composables/useNotification'
 import type { AIChatData, AIChatRequestError, AIChartPayload, AIConversationMessage, AIConversationSummary, AIMessageEditPayload, AIToolName } from '@/types/ai'
 import type { ApprovalProposalPayload } from '@/types/approval'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -44,6 +46,8 @@ const route = useRoute()
 const router = useRouter()
 
 const conversations = ref<AIConversationSummary[]>([])
+const { confirm } = useConfirm()
+const notify = useNotification()
 const conversationsLoading = ref(false)
 const conversationsError = ref('')
 let conversationsVersion = 0
@@ -66,12 +70,9 @@ const renameLoading = ref(false)
 const renameError = ref('')
 const deleteTarget = ref<AIConversationSummary | null>(null)
 const deleteLoading = ref(false)
-const deleteError = ref('')
+const deleteConfirmPending = ref(false)
 const shareTarget = ref<AIConversationSummary | null>(null)
 const pinningIds = reactive(new Set<number>())
-const toastMessage = ref('')
-const toastIsError = ref(false)
-let toastTimer: ReturnType<typeof setTimeout> | undefined
 const editingMessageId = ref<string | null>(null)
 const editingDraft = ref('')
 const editError = ref('')
@@ -160,14 +161,11 @@ function formatUpdatedAt(value: string) {
 }
 function getErrorMessage(error: unknown) {
   if (axios.isAxiosError(error)) {
-    const data = error.response?.data
-    const errors = data?.errors as Record<string, string[]> | undefined
-    const first = errors ? Object.values(errors).flat()[0] : undefined
     const requestError = error as typeof error & AIChatRequestError
     if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
       return `The assistant request timed out after 75 seconds. You can retry this message. Request ID: ${requestError.requestId || 'unavailable'}.`
     }
-    if (error.response?.status === 401) return 'Your session has expired. Please sign in again.'
+    if (error.response?.status === 401) return ''
     if (error.response?.status === 429) return 'The assistant is receiving too many requests. Please wait a moment and retry.'
     if (error.response?.status === 503) {
       return `The assistant could not complete this request. Please retry. Request ID: ${requestError.requestId || 'unavailable'}.`
@@ -175,7 +173,7 @@ function getErrorMessage(error: unknown) {
     if (!error.response) {
       return `Unable to reach the AI assistant. Check your connection and retry. Request ID: ${requestError.requestId || 'unavailable'}.`
     }
-    return first || data?.message || 'The assistant could not answer right now. Please try again.'
+    return 'The assistant could not answer right now. Please try again.'
   }
   return 'An unexpected error occurred. Please try again.'
 }
@@ -188,9 +186,8 @@ async function refreshConversations() {
     if (version === conversationsVersion) conversations.value = result.data
   } catch (error) {
     if (version !== conversationsVersion) return
-    conversationsError.value = axios.isAxiosError(error)
-      ? error.response?.data?.message || 'Unable to load recent conversations.'
-      : 'Unable to load recent conversations.'
+    if (axios.isAxiosError(error) && error.response?.status === 401) return
+    conversationsError.value = 'Unable to load recent conversations.'
   } finally {
     if (version === conversationsVersion) conversationsLoading.value = false
   }
@@ -224,16 +221,18 @@ function clearConversationQuery() {
 }
 
 function showToast(message: string, isError = false) {
-  toastMessage.value = message
-  toastIsError.value = isError
-  if (toastTimer) clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => { toastMessage.value = '' }, 3200)
+  if (!message) return
+  if (isError) notify.error(message)
+  else notify.success(message)
 }
 
 function apiErrorMessage(error: unknown, fallback: string) {
-  return axios.isAxiosError(error)
-    ? error.response?.data?.message || fallback
-    : fallback
+  if (axios.isAxiosError(error)) {
+    if (error.response?.status === 401) return ''
+    if (error.response?.status === 429) return 'Too many requests. Wait a moment and try again.'
+    if (error.response?.status && error.response.status >= 500) return 'The server could not complete this request. Please try again.'
+  }
+  return fallback
 }
 
 async function toggleConversationPin(conversation: AIConversationSummary) {
@@ -242,6 +241,7 @@ async function toggleConversationPin(conversation: AIConversationSummary) {
   try {
     const updated = await setAIConversationPinned(conversation.id, !conversation.is_pinned)
     updateConversationInLists({ ...conversation, ...updated })
+    showToast(updated.is_pinned ? 'Chat pinned.' : 'Chat unpinned.')
   } catch (error) {
     showToast(apiErrorMessage(error, 'Unable to update the pinned chat.'), true)
   } finally {
@@ -281,27 +281,43 @@ async function saveConversationRename() {
 
 function openDeleteDialog(conversation: AIConversationSummary) {
   deleteTarget.value = conversation
-  deleteError.value = ''
-}
-
-function closeDeleteDialog() {
-  if (deleteLoading.value) return
-  deleteTarget.value = null
-  deleteError.value = ''
+  void confirmDeleteConversation()
 }
 
 async function confirmDeleteConversation() {
   const target = deleteTarget.value
-  if (!target || deleteLoading.value) return
+  if (!target || deleteLoading.value || deleteConfirmPending.value) return
+  deleteConfirmPending.value = true
+  let confirmed = false
+  try {
+    confirmed = await confirm({
+      title: 'Delete chat?',
+      description: 'This permanently deletes the conversation and its messages. This action cannot be undone.',
+      confirmLabel: 'Delete chat',
+      cancelLabel: 'Cancel',
+      variant: 'destructive',
+      summary: `Conversation: ${target.title}`,
+    })
+  } finally {
+    deleteConfirmPending.value = false
+  }
+  if (!confirmed) {
+    deleteTarget.value = null
+    return
+  }
+
   deleteLoading.value = true
-  deleteError.value = ''
+  const loadingNotificationId = `ai-chat-delete-${target.id}`
+  notify.loading('Deleting chat...', { id: loadingNotificationId })
   try {
     await deleteAIConversation(target.id)
+    notify.dismiss(loadingNotificationId)
     removeConversationFromLists(target.id)
     deleteTarget.value = null
     showToast('Chat deleted.')
   } catch (error) {
-    deleteError.value = apiErrorMessage(error, 'Unable to delete this chat.')
+    notify.dismiss(loadingNotificationId)
+    showToast(apiErrorMessage(error, 'Unable to delete this chat. Please try again.'), true)
   } finally {
     deleteLoading.value = false
   }
@@ -323,7 +339,6 @@ async function copyConversationLink(conversation: AIConversationSummary, closeSh
 }
 
 function handleRenameOpenChange(open: boolean) { if (!open) closeRenameDialog() }
-function handleDeleteOpenChange(open: boolean) { if (!open) closeDeleteDialog() }
 function handleShareOpenChange(open: boolean) { if (!open) shareTarget.value = null }
 
 function toChatMessages(records: AIConversationMessage[]): ChatMessage[] {
@@ -389,9 +404,8 @@ async function openConversation(id: number) {
     messagesByThread.set(key, toChatMessages(conversation.messages))
   } catch (error) {
     if (version === conversationLoadVersion && activeThreadKey.value === key) {
-      conversationError.value = axios.isAxiosError(error)
-        ? error.response?.data?.message || 'Unable to load this conversation.'
-        : 'Unable to load this conversation.'
+      if (axios.isAxiosError(error) && error.response?.status === 401) return
+      conversationError.value = 'Unable to load this conversation.'
     }
   } finally {
     if (version === conversationLoadVersion && conversationLoadingKey.value === key) conversationLoadingKey.value = null
@@ -710,9 +724,8 @@ async function runConversationSearch(query: string, version: number) {
     if (version === searchVersion && searchOpen.value) searchResults.value = result.data
   } catch (error) {
     if (version !== searchVersion || !searchOpen.value) return
-    searchError.value = axios.isAxiosError(error)
-      ? error.response?.data?.message || 'Unable to search conversations.'
-      : 'Unable to search conversations.'
+    if (axios.isAxiosError(error) && error.response?.status === 401) return
+    searchError.value = 'Unable to search conversations.'
     searchResults.value = []
   } finally {
     if (version === searchVersion) searchLoading.value = false
@@ -823,10 +836,8 @@ onMounted(() => {
 
     <Dialog :open="renameTarget !== null" @update:open="handleRenameOpenChange"><DialogContent><DialogHeader><DialogTitle>Rename chat</DialogTitle><DialogDescription>Choose a name up to 100 characters.</DialogDescription></DialogHeader><form class="space-y-4" @submit.prevent="saveConversationRename"><Input v-model="renameTitle" maxlength="100" aria-label="Chat name" autofocus /><p class="text-right text-xs text-slate-400">{{ renameTitle.trim().length }}/100</p><Alert v-if="renameError" variant="destructive"><AlertCircle class="size-4" /><AlertDescription>{{ renameError }}</AlertDescription></Alert><DialogFooter><Button type="button" variant="outline" :disabled="renameLoading" @click="closeRenameDialog">Cancel</Button><Button type="submit" :disabled="!canSaveRename"><LoaderCircle v-if="renameLoading" class="mr-2 size-4 animate-spin" />Save</Button></DialogFooter></form></DialogContent></Dialog>
 
-    <Dialog :open="deleteTarget !== null" @update:open="handleDeleteOpenChange"><DialogContent><DialogHeader><DialogTitle>Delete chat?</DialogTitle><DialogDescription>This will permanently delete this conversation and its messages. This action cannot be undone.</DialogDescription></DialogHeader><p v-if="deleteTarget" class="truncate rounded-lg bg-slate-50 px-3 py-2 text-sm font-medium text-[#172B67]">{{ deleteTarget.title }}</p><Alert v-if="deleteError" variant="destructive"><AlertCircle class="size-4" /><AlertDescription>{{ deleteError }}</AlertDescription></Alert><DialogFooter><Button type="button" variant="outline" :disabled="deleteLoading" @click="closeDeleteDialog">Cancel</Button><Button type="button" variant="destructive" :disabled="deleteLoading" @click="confirmDeleteConversation"><LoaderCircle v-if="deleteLoading" class="mr-2 size-4 animate-spin" />Delete chat</Button></DialogFooter></DialogContent></Dialog>
 
     <Dialog :open="shareTarget !== null" @update:open="handleShareOpenChange"><DialogContent><DialogHeader><DialogTitle>Share chat</DialogTitle><DialogDescription>This link opens the conversation for its owner after they sign in. It does not make the conversation public or grant access to anyone else.</DialogDescription></DialogHeader><div v-if="shareTarget" class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-3"><p class="text-xs font-medium uppercase tracking-wide text-slate-500">Private conversation</p><p class="mt-1 truncate text-sm font-semibold text-[#172B67]">{{ shareTarget.title }}</p></div><DialogFooter><Button type="button" variant="outline" @click="shareTarget = null">Close</Button><Button type="button" :disabled="!shareTarget" @click="shareTarget && copyConversationLink(shareTarget, true)"><CopyIcon class="mr-2 size-4" />Copy link</Button></DialogFooter></DialogContent></Dialog>
 
-    <div v-if="toastMessage" class="fixed inset-x-5 bottom-5 z-110 rounded-lg border px-4 py-3 text-sm shadow-lg sm:left-auto sm:w-80" :class="toastIsError ? 'border-red-200 bg-white text-red-700' : 'border-slate-200 bg-white text-slate-700'" :role="toastIsError ? 'alert' : 'status'">{{ toastMessage }}</div>
   </div>
 </template>
