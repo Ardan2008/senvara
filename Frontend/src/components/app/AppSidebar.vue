@@ -155,7 +155,7 @@ async function handleLogout() {
       <RouterLink
         v-if="!collapsed"
         to="/"
-        class="text-[23px] font-extrabold tracking-[-1.2px] text-[#172B67]"
+        class="rounded-sm text-[23px] font-extrabold tracking-[-1.2px] text-[#172B67] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16A6E0] focus-visible:ring-offset-2"
       >
         SENVARA
       </RouterLink>
@@ -189,7 +189,7 @@ async function handleLogout() {
         :to="item.path"
         :title="collapsed ? item.label : undefined"
         :aria-label="collapsed ? item.label : undefined"
-        class="group flex h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors"
+        class="group flex h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16A6E0] focus-visible:ring-offset-2"
         :class="
           isActive(item.path)
             ? 'bg-[#2457B8] text-white shadow-sm shadow-blue-900/15'

@@ -327,6 +327,7 @@ onMounted(() => {
           <Input
             v-model="searchQuery"
             placeholder="Search category name or description..."
+            aria-label="Search categories"
             class="pl-9"
           />
         </div>
