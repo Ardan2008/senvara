@@ -242,17 +242,8 @@ async function fetchDashboard() {
   } catch (error) {
     dashboard.value = null;
 
-    if (axios.isAxiosError(error)) {
-      if (error.response?.status === 401) {
-        errorMessage.value = "Your session has expired. Please sign in again.";
-      } else {
-        errorMessage.value =
-          error.response?.data?.message ||
-          "Unable to load dashboard data. Please try again.";
-      }
-    } else {
-      errorMessage.value = "An unexpected error occurred. Please try again.";
-    }
+    if (axios.isAxiosError(error) && error.response?.status === 401) return;
+    errorMessage.value = "Unable to load dashboard data. Please try again.";
   } finally {
     isLoading.value = false;
   }

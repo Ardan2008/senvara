@@ -77,10 +77,9 @@ const editingMessageId = ref<string | null>(null)
 const editingDraft = ref('')
 const editError = ref('')
 const editPending = ref(false)
+const isConfirmingEdit = ref(false)
 const editRequestId = ref<string | null>(null)
 const lastEditAttemptFingerprint = ref<string | null>(null)
-const discardEditConfirmationOpen = ref(false)
-const discardEditTarget = ref<ChatMessage | null>(null)
 const copiedMessageId = ref<string | null>(null)
 let copiedMessageTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -117,7 +116,7 @@ const canSend = computed(() => draft.value.trim().length > 0 && draft.value.trim
 const canSendEditedMessage = computed(() => {
   const original = editingMessage.value?.text
   const updated = editingDraft.value.trim()
-  return Boolean(original !== undefined && updated && updated.length <= 2000 && updated !== original && !editPending.value && !isCurrentThreadPending.value)
+  return Boolean(original !== undefined && updated && updated.length <= 2000 && updated !== original && !editPending.value && !isConfirmingEdit.value && !isCurrentThreadPending.value)
 })
 const canSaveRename = computed(() => renameTitle.value.trim().length > 0 && renameTitle.value.trim().length <= 100 && !renameLoading.value)
 const examples = [
@@ -451,19 +450,12 @@ async function startMessageEdit(message: ChatMessage) {
 }
 
 function cancelMessageEdit() {
-  if (editPending.value) return
-  discardEditConfirmationOpen.value = false
-  discardEditTarget.value = null
+  if (editPending.value || isConfirmingEdit.value) return
   editingMessageId.value = null
   editingDraft.value = ''
   editError.value = ''
   editRequestId.value = null
   lastEditAttemptFingerprint.value = null
-}
-
-function onDiscardEditOpenChange(open: boolean) {
-  discardEditConfirmationOpen.value = open
-  if (!open && !editPending.value) discardEditTarget.value = null
 }
 
 async function copyUserMessage(message: ChatMessage) {
@@ -484,6 +476,25 @@ function hasSubsequentTurns(message: ChatMessage) {
   return index >= 0 && currentMessages.value.slice(index + 1).some(item => item.role === 'owner')
 }
 
+async function confirmDiscardLaterTurns(message: ChatMessage, editedText: string) {
+  if (isConfirmingEdit.value || editPending.value) return
+  isConfirmingEdit.value = true
+  let confirmed = false
+  try {
+    confirmed = await confirm({
+      title: 'Replace later conversation history?',
+      description: 'Sending this edit will replace the selected message and remove every later turn in this conversation. If generation fails, your saved conversation will remain unchanged.',
+      confirmLabel: 'Send and replace later turns',
+      cancelLabel: 'Cancel',
+      variant: 'destructive',
+      summary: `Edited message: ${editedText}`,
+    })
+  } finally {
+    isConfirmingEdit.value = false
+  }
+  if (confirmed && editingMessage.value?.id === message.id) await sendEditedMessage(true)
+}
+
 async function sendEditedMessage(discardSubsequent = false) {
   const message = editingMessage.value
   const threadKey = activeThreadKey.value
@@ -491,13 +502,12 @@ async function sendEditedMessage(discardSubsequent = false) {
   const editedText = editingDraft.value.trim()
   if (
     !message || message.databaseId === undefined || !threadKey || conversationId === null ||
-    editPending.value || isCurrentThreadPending.value || !editRequestId.value ||
+    editPending.value || isConfirmingEdit.value || isCurrentThreadPending.value || !editRequestId.value ||
     !editedText || editedText.length > 2000 || editedText === message.text
   ) return
 
   if (hasSubsequentTurns(message) && !discardSubsequent) {
-    discardEditTarget.value = message
-    discardEditConfirmationOpen.value = true
+    await confirmDiscardLaterTurns(message, editedText)
     return
   }
 
@@ -514,6 +524,7 @@ async function sendEditedMessage(discardSubsequent = false) {
   if (!assistantMessage || assistantMessage.role !== 'assistant') return
 
   const assistantBeforeEdit = { ...assistantMessage }
+  let requiresDiscardConfirmation = false
   editPending.value = true
   pendingThreads.add(threadKey)
   assistantMessage.state = 'loading'
@@ -544,16 +555,13 @@ async function sendEditedMessage(discardSubsequent = false) {
     editingDraft.value = ''
     editRequestId.value = null
     lastEditAttemptFingerprint.value = null
-    discardEditTarget.value = null
-    discardEditConfirmationOpen.value = false
     await refreshConversations()
   } catch (error) {
     Object.assign(assistantMessage, assistantBeforeEdit)
     const status = axios.isAxiosError(error) ? error.response?.status : undefined
     const responseData = axios.isAxiosError(error) ? error.response?.data?.data : undefined
     if (status === 409 && responseData?.confirmation_required === true) {
-      discardEditTarget.value = message
-      discardEditConfirmationOpen.value = true
+      requiresDiscardConfirmation = true
     } else {
       editError.value = getErrorMessage(error)
     }
@@ -565,6 +573,7 @@ async function sendEditedMessage(discardSubsequent = false) {
       conversationElement.value.scrollTop = conversationElement.value.scrollHeight
     }
   }
+  if (requiresDiscardConfirmation) await confirmDiscardLaterTurns(message, editedText)
 }
 
 function onEditKeydown(event: KeyboardEvent) {
@@ -831,8 +840,6 @@ onMounted(() => {
     <Sheet v-model:open="mobileHistoryOpen"><SheetContent side="right" class="w-[min(22rem,88vw)] max-w-none border-l-0 p-0"><ConversationSidebar expanded :conversations="conversations" :active-conversation-id="activeConversationId" :is-loading="conversationsLoading" :error-message="conversationsError" @toggle="mobileHistoryOpen = false" @new-chat="startNewChat" @search="openSearch" @select="onSidebarSelect" @pin="toggleConversationPin" @rename="openRenameDialog" @share="openShareDialog" @copy-link="copyConversationLink" @delete="openDeleteDialog" /></SheetContent></Sheet>
 
     <Dialog v-model:open="searchOpen" @update:open="handleSearchOpenChange"><DialogContent class="flex max-h-[85vh] flex-col overflow-hidden p-0 sm:max-w-xl"><DialogHeader class="px-5 pb-0 pt-5"><DialogTitle>Search chats</DialogTitle><DialogDescription class="sr-only">Search conversation titles and your messages.</DialogDescription></DialogHeader><div class="relative px-5"><Search class="absolute left-8 top-1/2 size-4 -translate-y-1/2 text-slate-400" /><Input v-model="searchQuery" class="pl-9" placeholder="Search your conversations..." aria-label="Search your conversations" autofocus /></div><div class="min-h-0 flex-1 overflow-y-auto px-3 pb-3"><p class="px-2 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{{ searchQuery.trim() ? 'Search results' : 'Recent chats' }}</p><div v-if="searchLoading" class="flex items-center justify-center py-8 text-sm text-slate-500"><LoaderCircle class="mr-2 size-4 animate-spin" /> Searching...</div><Alert v-else-if="searchError" variant="destructive" class="mx-2"><AlertCircle class="size-4" /><AlertTitle>Search failed</AlertTitle><AlertDescription>{{ searchError }}</AlertDescription></Alert><p v-else-if="searchResults.length === 0" class="px-2 py-8 text-center text-sm text-slate-500">{{ searchQuery.trim() ? 'No conversations found.' : 'No conversations yet.' }}</p><div v-else class="space-y-1"><Button v-for="conversation in searchResults" :key="conversation.id" variant="ghost" class="h-auto w-full justify-start gap-3 px-3 py-3 text-left" @click="chooseSearchResult(conversation.id)"><Clock3 class="size-4 shrink-0 text-[#2457B8]" /><span class="min-w-0 flex-1"><span class="block truncate text-sm font-medium text-[#172B67]">{{ conversation.title }}</span><span class="mt-1 block text-xs text-slate-400">Updated {{ formatUpdatedAt(conversation.updated_at) }}</span></span></Button></div></div></DialogContent></Dialog>
-
-    <Dialog :open="discardEditConfirmationOpen" @update:open="onDiscardEditOpenChange"><DialogContent><DialogHeader><DialogTitle>Replace later conversation history?</DialogTitle><DialogDescription>Sending this edit will replace the selected message and remove every later turn in this conversation. If generation fails, your saved conversation will remain unchanged.</DialogDescription></DialogHeader><p v-if="discardEditTarget" class="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">{{ discardEditTarget.text }}</p><DialogFooter><Button type="button" variant="outline" :disabled="editPending" @click="onDiscardEditOpenChange(false)">Cancel</Button><Button type="button" :disabled="editPending || !canSendEditedMessage" @click="sendEditedMessage(true)"><LoaderCircle v-if="editPending" class="mr-2 size-4 animate-spin" />Send</Button></DialogFooter></DialogContent></Dialog>
 
     <Dialog :open="renameTarget !== null" @update:open="handleRenameOpenChange"><DialogContent><DialogHeader><DialogTitle>Rename chat</DialogTitle><DialogDescription>Choose a name up to 100 characters.</DialogDescription></DialogHeader><form class="space-y-4" @submit.prevent="saveConversationRename"><Input v-model="renameTitle" maxlength="100" aria-label="Chat name" autofocus /><p class="text-right text-xs text-slate-400">{{ renameTitle.trim().length }}/100</p><Alert v-if="renameError" variant="destructive"><AlertCircle class="size-4" /><AlertDescription>{{ renameError }}</AlertDescription></Alert><DialogFooter><Button type="button" variant="outline" :disabled="renameLoading" @click="closeRenameDialog">Cancel</Button><Button type="submit" :disabled="!canSaveRename"><LoaderCircle v-if="renameLoading" class="mr-2 size-4 animate-spin" />Save</Button></DialogFooter></form></DialogContent></Dialog>
 
