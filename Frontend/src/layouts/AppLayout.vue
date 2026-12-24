@@ -8,6 +8,7 @@ import AppHeader from '@/components/app/AppHeader.vue'
 import {
   Sheet,
   SheetContent,
+  SheetTitle,
 } from '@/components/ui/sheet'
 
 const isSidebarCollapsed = ref(false)
@@ -38,6 +39,7 @@ function toggleMobileSidebar() {
         side="left"
         class="w-70 max-w-[85vw] border-r-0 p-0"
       >
+        <SheetTitle class="sr-only">Main navigation</SheetTitle>
         <AppSidebar
           :collapsed="false"
           @toggle="toggleMobileSidebar"
