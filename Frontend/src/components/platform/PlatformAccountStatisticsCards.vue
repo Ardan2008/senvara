@@ -81,7 +81,7 @@ function descriptionForState(readyDescription: string): string {
 
   <p v-if="currentState === 'loading'" role="status" class="mt-4 flex items-center gap-2 text-sm text-slate-600">
     <span class="size-2 animate-pulse rounded-full bg-[#16A6E0] motion-reduce:animate-none" aria-hidden="true" />
-    Loading platform account statistics…
+    Loading platform account statistics...
   </p>
   <p
     v-else-if="currentState === 'error'"

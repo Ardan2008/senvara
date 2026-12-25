@@ -260,7 +260,7 @@ onMounted(() => {
       <CardContent class="p-0">
         <div v-if="state === 'loading'" class="flex min-h-56 flex-col items-center justify-center gap-3 px-5 text-center" role="status" aria-live="polite">
           <LoaderCircle class="size-7 animate-spin text-[#2457B8]" aria-hidden="true" />
-          <p class="text-sm font-medium text-slate-600">Loading business accounts…</p>
+          <p class="text-sm font-medium text-slate-600">Loading business accounts...</p>
         </div>
 
         <Alert v-else-if="state === 'unavailable'" class="m-4 border-[#DCE9FA] bg-[#F8FBFF] text-[#172B67] sm:m-6">
