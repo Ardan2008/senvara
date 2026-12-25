@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch, withDefaults } from 'vue'
 import axios from 'axios'
 import {
   AlertCircle,
@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-vue-next'
 
+import type { PlatformPresentationRole } from '@/components/platform/platformPresentation'
 import { getPlatformBusinessAccounts } from '@/services/platformBusinessAccounts'
 import type {
   BusinessAccount,
@@ -36,6 +37,17 @@ import { useNotification } from '@/composables/useNotification'
 
 type PageState = 'loading' | 'ready' | 'unavailable' | 'error'
 type StatusSelection = 'all' | BusinessAccountStatus
+
+const props = withDefaults(defineProps<{
+  role?: PlatformPresentationRole
+}>(), {
+  role: 'platform_owner',
+})
+
+const isAdmin = computed(() => props.role === 'platform_admin')
+const pageDescription = computed(() => isAdmin.value
+  ? 'Read-only account metadata for Business Owners. No account actions are available.'
+  : 'View read-only account metadata for Business Owners.')
 
 const notify = useNotification()
 const accounts = ref<BusinessAccount[]>([])
@@ -63,6 +75,12 @@ const emptyTitle = computed(() => hasFilters.value ? 'No matching business accou
 const emptyDescription = computed(() => hasFilters.value
   ? 'Try a different name or status filter.'
   : 'Business Owner accounts will appear here when available.')
+const dataBadgeLabel = computed(() => {
+  if (state.value === 'ready') return 'Account metadata'
+  if (state.value === 'loading') return 'Loading'
+  if (state.value === 'error') return 'Service error'
+  return 'Not connected'
+})
 
 function formatRegisteredAt(value: string): string {
   const date = new Date(value)
@@ -158,10 +176,19 @@ onMounted(() => {
           Business Accounts
         </h1>
         <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
-          View limited account metadata for Business Owners.
+          {{ pageDescription }}
         </p>
       </div>
-      <Badge variant="outline" class="w-fit border-[#DCE9FA] bg-white text-[#2457B8]">Platform data</Badge>
+      <div class="flex flex-wrap items-center gap-2">
+        <Badge
+          v-if="isAdmin"
+          variant="outline"
+          class="w-fit border-[#DCE9FA] bg-[#E8F1FF] text-[#2457B8]"
+        >
+          Read-only
+        </Badge>
+        <Badge variant="outline" class="w-fit border-[#DCE9FA] bg-white text-[#2457B8]">{{ dataBadgeLabel }}</Badge>
+      </div>
     </div>
 
     <Card class="border-[#D8E5F2]">
