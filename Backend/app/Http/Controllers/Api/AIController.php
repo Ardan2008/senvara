@@ -7,6 +7,7 @@ use App\Models\AIConversation;
 use App\Models\AIMessage;
 use App\Models\ApprovalRequest;
 use App\Models\User;
+use App\Services\AI\AIRequestLoggingService;
 use App\Services\AI\BusinessRecommendationService;
 use App\Services\AI\BusinessToolsService;
 use App\Services\AI\CatalogPromptBuilder;
@@ -36,13 +37,17 @@ class AIController extends Controller
         protected GeminiService $geminiService,
         protected BusinessToolsService $businessToolsService,
         protected BusinessRecommendationService $businessRecommendationService,
-        protected ApprovalRequestService $approvalRequestService
+        protected ApprovalRequestService $approvalRequestService,
+        protected AIRequestLoggingService $aiRequestLoggingService
     ) {}
 
     public function chat(Request $request): JsonResponse
     {
+        $request->attributes->set('ai_monitoring_operation', 'chat');
+
         $requestStartedAt = hrtime(true);
         $requestId = $this->correlationId($request);
+
         Log::info('AI chat timing', [
             'request_id' => $requestId,
             'stage' => 'request_received',
@@ -50,7 +55,20 @@ class AIController extends Controller
             'outcome' => 'started',
         ]);
 
+        /** @var User|null $user */
+        $user = JWTAuth::parseToken()->authenticate();
+
+        if (! $user) {
+            return $this->completeRequest(response()->json([
+                'status' => 'error',
+                'message' => 'Unauthenticated.',
+            ], 401), $requestId, $requestStartedAt, 401, 'failed');
+        }
+
+        $request->attributes->set('ai_monitoring_user_id', $user->id);
+
         $rawMessage = $request->input('message');
+
         if (is_string($rawMessage)) {
             $request->merge(['message' => trim($rawMessage)]);
         }
@@ -69,20 +87,11 @@ class AIController extends Controller
             ], 422), $requestId, $requestStartedAt, 422, 'failed');
         }
 
-        /** @var User $user */
-        $user = JWTAuth::parseToken()->authenticate();
-
-        if (! $user) {
-            return $this->completeRequest(response()->json([
-                'status' => 'error',
-                'message' => 'Unauthenticated.',
-            ], 401), $requestId, $requestStartedAt, 401, 'failed');
-        }
-
         $message = $validator->validated()['message'];
         $conversation = null;
         $ownerMessage = null;
-        $clientMessageId = $validator->validated()['client_message_id'] ?? (string) Str::uuid();
+        $clientMessageId = $validator->validated()['client_message_id']
+            ?? (string) Str::uuid();
 
         try {
             [$conversation, $ownerMessage, $existingAssistant] = $this->storeOwnerMessage(
@@ -98,15 +107,26 @@ class AIController extends Controller
                 return $this->completeRequest(response()->json([
                     'status' => 'success',
                     'message' => 'AI response retrieved successfully.',
-                    'data' => $this->chatData($conversation, $ownerMessage, $existingAssistant),
+                    'data' => $this->chatData(
+                        $conversation,
+                        $ownerMessage,
+                        $existingAssistant
+                    ),
                 ]), $requestId, $requestStartedAt, 200, 'succeeded');
             }
 
             // Prior owner prompts provide language context for short follow-ups.
             // The current prompt and any explicit language request always win.
-            $languageContext = $this->recentOwnerPromptContext($conversation, $ownerMessage);
+            $languageContext = $this->recentOwnerPromptContext(
+                $conversation,
+                $ownerMessage
+            );
+
             $responseLanguage = $this->responseLanguage($message);
-            $geminiDeadlineAt = $requestStartedAt + self::AI_GEMINI_BUDGET_SECONDS * 1_000_000_000;
+
+            $geminiDeadlineAt = $requestStartedAt
+                + self::AI_GEMINI_BUDGET_SECONDS * 1_000_000_000;
+
             [$answer, $toolUsed, $toolData, $charts] = $this->generateAssistantAnswer(
                 $user,
                 $message,
@@ -127,39 +147,67 @@ class AIController extends Controller
                 $toolData,
                 $charts
             );
-            $this->captureRecommendationsSafely($user, $assistantMessage, $requestId);
+
+            $this->captureRecommendationsSafely(
+                $user,
+                $assistantMessage,
+                $requestId
+            );
 
             return $this->completeRequest(response()->json([
                 'status' => 'success',
                 'message' => 'AI response generated successfully.',
-                'data' => $this->chatData($conversation, $ownerMessage, $assistantMessage),
+                'data' => $this->chatData(
+                    $conversation,
+                    $ownerMessage,
+                    $assistantMessage
+                ),
             ]), $requestId, $requestStartedAt, 200, 'succeeded');
 
         } catch (CatalogPromptTooLargeException $exception) {
             return $this->completeRequest(response()->json([
                 'status' => 'error',
                 'message' => 'The product catalog is too large to analyze at once. Please ask about a specific product.',
-                'data' => $this->failedChatData($conversation, $ownerMessage, $clientMessageId),
+                'data' => $this->failedChatData(
+                    $conversation,
+                    $ownerMessage,
+                    $clientMessageId
+                ),
             ], 422), $requestId, $requestStartedAt, 422, 'failed', $exception);
+
         } catch (ValidationException $exception) {
             return $this->completeRequest(response()->json([
                 'status' => 'error',
                 'message' => 'Validation failed.',
                 'errors' => $exception->errors(),
-                'data' => $this->failedChatData($conversation, $ownerMessage, $clientMessageId),
+                'data' => $this->failedChatData(
+                    $conversation,
+                    $ownerMessage,
+                    $clientMessageId
+                ),
             ], 422), $requestId, $requestStartedAt, 422, 'failed', $exception);
+
         } catch (ModelNotFoundException $exception) {
             return $this->completeRequest(response()->json([
                 'status' => 'error',
                 'message' => 'Conversation not found.',
-                'data' => $this->failedChatData($conversation, $ownerMessage, $clientMessageId),
+                'data' => $this->failedChatData(
+                    $conversation,
+                    $ownerMessage,
+                    $clientMessageId
+                ),
             ], 404), $requestId, $requestStartedAt, 404, 'failed', $exception);
+
         } catch (Throwable $exception) {
             if ($this->isPromptSizeFailure($exception)) {
                 return $this->completeRequest(response()->json([
                     'status' => 'error',
                     'message' => 'The AI service could not process this prompt. Try shortening it or starting a new chat, then try again.',
-                    'data' => $this->failedChatData($conversation, $ownerMessage, $clientMessageId),
+                    'data' => $this->failedChatData(
+                        $conversation,
+                        $ownerMessage,
+                        $clientMessageId
+                    ),
                 ], 413), $requestId, $requestStartedAt, 413, 'failed', $exception);
             }
 
@@ -190,16 +238,42 @@ class AIController extends Controller
             return $this->completeRequest(response()->json([
                 'status' => 'error',
                 'message' => 'The AI assistant is temporarily unavailable.',
-                'data' => $this->failedChatData($conversation, $ownerMessage, $clientMessageId),
+                'data' => $this->failedChatData(
+                    $conversation,
+                    $ownerMessage,
+                    $clientMessageId
+                ),
             ], 503), $requestId, $requestStartedAt, 503, 'failed', $exception);
         }
     }
 
-    public function editMessage(Request $request, int $conversation, int $message): JsonResponse
-    {
+    public function editMessage(
+        Request $request,
+        int $conversation,
+        int $message
+    ): JsonResponse {
+        $request->attributes->set(
+            'ai_monitoring_operation',
+            'edit_message'
+        );
+
         $requestStartedAt = hrtime(true);
         $requestId = $this->correlationId($request);
+
+        /** @var User|null $user */
+        $user = JWTAuth::parseToken()->authenticate();
+
+        if (! $user) {
+            return $this->completeRequest(response()->json([
+                'status' => 'error',
+                'message' => 'Unauthenticated.',
+            ], 401), $requestId, $requestStartedAt, 401, 'failed');
+        }
+
+        $request->attributes->set('ai_monitoring_user_id', $user->id);
+
         $rawMessage = $request->input('message');
+
         if (is_string($rawMessage)) {
             $request->merge(['message' => trim($rawMessage)]);
         }
@@ -209,6 +283,7 @@ class AIController extends Controller
             'edit_request_id' => ['required', 'uuid'],
             'discard_subsequent' => ['required', 'boolean'],
         ]);
+
         if ($validator->fails()) {
             return $this->completeRequest(response()->json([
                 'status' => 'error',
@@ -217,24 +292,48 @@ class AIController extends Controller
             ], 422), $requestId, $requestStartedAt, 422, 'failed');
         }
 
-        /** @var User $user */
-        $user = JWTAuth::parseToken()->authenticate();
-        if (! $user) {
+        try {
+            $record = $user->aiConversations()->findOrFail($conversation);
+
+            $ownerMessage = $record->messages()
+                ->where('role', 'owner')
+                ->findOrFail($message);
+
+        } catch (ModelNotFoundException $exception) {
             return $this->completeRequest(response()->json([
                 'status' => 'error',
-                'message' => 'Unauthenticated.',
-            ], 401), $requestId, $requestStartedAt, 401, 'failed');
+                'message' => 'Conversation or message not found.',
+            ], 404), $requestId, $requestStartedAt, 404, 'failed', $exception);
         }
 
-        $record = $user->aiConversations()->findOrFail($conversation);
-        $ownerMessage = $record->messages()->where('role', 'owner')->findOrFail($message);
         $updatedText = $validator->validated()['message'];
+
         $discardSubsequent = (bool) $validator->validated()['discard_subsequent'];
+
         $editRequestId = $validator->validated()['edit_request_id'];
-        $lockKey = 'ai-message-edit-lock:'.hash('sha256', $user->id.':'.$conversation.':'.$message);
-        $resultKey = 'ai-message-edit-result:'.hash('sha256', $user->id.':'.$conversation.':'.$message.':'.$editRequestId);
-        $fingerprint = hash('sha256', json_encode([$updatedText, $discardSubsequent], JSON_THROW_ON_ERROR));
-        $lock = Cache::lock($lockKey, self::AI_GEMINI_BUDGET_SECONDS + 20);
+
+        $lockKey = 'ai-message-edit-lock:'.hash(
+            'sha256',
+            $user->id.':'.$conversation.':'.$message
+        );
+
+        $resultKey = 'ai-message-edit-result:'.hash(
+            'sha256',
+            $user->id.':'.$conversation.':'.$message.':'.$editRequestId
+        );
+
+        $fingerprint = hash(
+            'sha256',
+            json_encode(
+                [$updatedText, $discardSubsequent],
+                JSON_THROW_ON_ERROR
+            )
+        );
+
+        $lock = Cache::lock(
+            $lockKey,
+            self::AI_GEMINI_BUDGET_SECONDS + 20
+        );
 
         if (! $lock->get()) {
             return $this->completeRequest(response()->json([
@@ -245,16 +344,26 @@ class AIController extends Controller
 
         try {
             $cachedEdit = Cache::get($resultKey);
-            $existingAssistant = $record->messages()->where('reply_to_id', $ownerMessage->id)->first();
+
+            $existingAssistant = $record->messages()
+                ->where('reply_to_id', $ownerMessage->id)
+                ->first();
+
             if (is_array($cachedEdit)) {
-                if (! hash_equals((string) ($cachedEdit['fingerprint'] ?? ''), $fingerprint)) {
+                if (! hash_equals(
+                    (string) ($cachedEdit['fingerprint'] ?? ''),
+                    $fingerprint
+                )) {
                     return $this->completeRequest(response()->json([
                         'status' => 'error',
                         'message' => 'This edit request ID has already been used with different content.',
                     ], 409), $requestId, $requestStartedAt, 409, 'failed');
                 }
 
-                if ($ownerMessage->content !== $updatedText || $existingAssistant === null) {
+                if (
+                    $ownerMessage->content !== $updatedText ||
+                    $existingAssistant === null
+                ) {
                     return $this->completeRequest(response()->json([
                         'status' => 'error',
                         'message' => 'This message changed after the edit completed. Reload the conversation before trying again.',
@@ -264,7 +373,11 @@ class AIController extends Controller
                 return $this->completeRequest(response()->json([
                     'status' => 'success',
                     'message' => 'AI response retrieved successfully.',
-                    'data' => $this->chatData($record, $ownerMessage, $existingAssistant),
+                    'data' => $this->chatData(
+                        $record,
+                        $ownerMessage,
+                        $existingAssistant
+                    ),
                 ]), $requestId, $requestStartedAt, 200, 'succeeded');
             }
 
@@ -273,22 +386,32 @@ class AIController extends Controller
                     return $this->completeRequest(response()->json([
                         'status' => 'success',
                         'message' => 'AI response retrieved successfully.',
-                        'data' => $this->chatData($record, $ownerMessage, $existingAssistant),
+                        'data' => $this->chatData(
+                            $record,
+                            $ownerMessage,
+                            $existingAssistant
+                        ),
                     ]), $requestId, $requestStartedAt, 200, 'succeeded');
                 }
 
                 return $this->completeRequest(response()->json([
                     'status' => 'error',
                     'message' => 'The edited message must be different from the original.',
-                    'errors' => ['message' => ['The edited message must be different from the original.']],
+                    'errors' => [
+                        'message' => [
+                            'The edited message must be different from the original.',
+                        ],
+                    ],
                 ], 422), $requestId, $requestStartedAt, 422, 'failed');
             }
 
             $lastMessageId = (int) ($record->messages()->max('id') ?? 0);
+
             $hasSubsequentTurns = $record->messages()
                 ->where('role', 'owner')
                 ->where('id', '>', $ownerMessage->id)
                 ->exists();
+
             if ($hasSubsequentTurns && ! $discardSubsequent) {
                 return $this->completeRequest(response()->json([
                     'status' => 'error',
@@ -297,10 +420,20 @@ class AIController extends Controller
                 ], 409), $requestId, $requestStartedAt, 409, 'failed');
             }
 
-            $languageContext = $this->recentOwnerPromptContext($record, $ownerMessage);
+            $languageContext = $this->recentOwnerPromptContext(
+                $record,
+                $ownerMessage
+            );
+
             $responseLanguage = $this->responseLanguage($updatedText);
-            $conversationContext = $this->conversationContextBefore($record, $ownerMessage);
-            $geminiDeadlineAt = $requestStartedAt + self::AI_GEMINI_BUDGET_SECONDS * 1_000_000_000;
+
+            $conversationContext = $this->conversationContextBefore(
+                $record,
+                $ownerMessage
+            );
+
+            $geminiDeadlineAt = $requestStartedAt
+                + self::AI_GEMINI_BUDGET_SECONDS * 1_000_000_000;
 
             try {
                 [$answer, $toolUsed, $toolData, $charts] = $this->generateAssistantAnswer(
@@ -314,6 +447,7 @@ class AIController extends Controller
                     false,
                     $responseLanguage
                 );
+
             } catch (CatalogPromptTooLargeException $exception) {
                 return $this->completeRequest(response()->json([
                     'status' => 'error',
@@ -333,8 +467,16 @@ class AIController extends Controller
                 $toolData,
                 $charts
             ): ?array {
-                $user->newQuery()->whereKey($user->getKey())->lockForUpdate()->first();
-                $lockedConversation = $user->aiConversations()->whereKey($conversation)->lockForUpdate()->first();
+                $user->newQuery()
+                    ->whereKey($user->getKey())
+                    ->lockForUpdate()
+                    ->first();
+
+                $lockedConversation = $user->aiConversations()
+                    ->whereKey($conversation)
+                    ->lockForUpdate()
+                    ->first();
+
                 if (
                     $lockedConversation === null ||
                     (int) ($lockedConversation->messages()->max('id') ?? 0) !== $lastMessageId
@@ -345,17 +487,28 @@ class AIController extends Controller
                 $lockedOwnerMessage = $lockedConversation->messages()
                     ->where('role', 'owner')
                     ->find($message);
-                if ($lockedOwnerMessage === null || $lockedOwnerMessage->content !== $ownerMessage->content) {
+
+                if (
+                    $lockedOwnerMessage === null ||
+                    $lockedOwnerMessage->content !== $ownerMessage->content
+                ) {
                     return null;
                 }
 
                 $assistant = $lockedConversation->messages()
                     ->where('reply_to_id', $lockedOwnerMessage->id)
                     ->first();
-                $deleteAfterId = $assistant?->id ?? $lockedOwnerMessage->id;
-                $lockedConversation->messages()->where('id', '>', $deleteAfterId)->delete();
 
-                $lockedOwnerMessage->forceFill(['content' => $updatedText])->save();
+                $deleteAfterId = $assistant?->id ?? $lockedOwnerMessage->id;
+
+                $lockedConversation->messages()
+                    ->where('id', '>', $deleteAfterId)
+                    ->delete();
+
+                $lockedOwnerMessage->forceFill([
+                    'content' => $updatedText,
+                ])->save();
+
                 if ($assistant === null) {
                     $assistant = $lockedConversation->messages()->create([
                         'role' => 'assistant',
@@ -372,12 +525,23 @@ class AIController extends Controller
                     ])->save();
                 }
 
-                if (! $lockedConversation->messages()->where('role', 'owner')->where('id', '<', $lockedOwnerMessage->id)->exists()) {
-                    $lockedConversation->forceFill(['title' => Str::limit($updatedText, 60)])->save();
+                if (! $lockedConversation->messages()
+                    ->where('role', 'owner')
+                    ->where('id', '<', $lockedOwnerMessage->id)
+                    ->exists()
+                ) {
+                    $lockedConversation->forceFill([
+                        'title' => Str::limit($updatedText, 60),
+                    ])->save();
                 }
+
                 $lockedConversation->touch();
 
-                return $this->chatData($lockedConversation, $lockedOwnerMessage, $assistant);
+                return $this->chatData(
+                    $lockedConversation,
+                    $lockedOwnerMessage,
+                    $assistant
+                );
             });
 
             if ($data === null) {
@@ -391,8 +555,13 @@ class AIController extends Controller
                 ->where('conversation_id', $conversation)
                 ->whereKey($data['assistant_message_id'])
                 ->first();
+
             if ($assistantMessage !== null) {
-                $this->captureRecommendationsSafely($user, $assistantMessage, $requestId);
+                $this->captureRecommendationsSafely(
+                    $user,
+                    $assistantMessage,
+                    $requestId
+                );
             }
 
             $apiResponse = [
@@ -400,9 +569,21 @@ class AIController extends Controller
                 'message' => 'Message updated and response regenerated successfully.',
                 'data' => $data,
             ];
-            Cache::put($resultKey, ['fingerprint' => $fingerprint], now()->addDay());
 
-            return $this->completeRequest(response()->json($apiResponse), $requestId, $requestStartedAt, 200, 'succeeded');
+            Cache::put(
+                $resultKey,
+                ['fingerprint' => $fingerprint],
+                now()->addDay()
+            );
+
+            return $this->completeRequest(
+                response()->json($apiResponse),
+                $requestId,
+                $requestStartedAt,
+                200,
+                'succeeded'
+            );
+
         } catch (Throwable $exception) {
             if ($this->isPromptSizeFailure($exception)) {
                 return $this->completeRequest(response()->json([
@@ -421,6 +602,7 @@ class AIController extends Controller
                 'status' => 'error',
                 'message' => 'The message could not be regenerated. Your conversation was not changed. Please try again.',
             ], 503), $requestId, $requestStartedAt, 503, 'failed', $exception);
+
         } finally {
             $lock->release();
         }
@@ -814,10 +996,12 @@ class AIController extends Controller
         string $outcome,
         ?Throwable $exception = null
     ): JsonResponse {
+        $durationMs = $this->durationMilliseconds($requestStartedAt);
+
         $context = [
             'request_id' => $requestId,
             'stage' => 'total_request',
-            'duration_ms' => $this->durationMilliseconds($requestStartedAt),
+            'duration_ms' => $durationMs,
             'outcome' => $outcome,
             'http_status' => $status,
         ];
@@ -825,6 +1009,7 @@ class AIController extends Controller
         if ($exception !== null) {
             $context['exception'] = $exception::class;
             $context['failure_category'] = $this->failureCategory($exception);
+
             if ($exception instanceof GeminiRequestException) {
                 $context['provider_http_status'] = $exception->providerHttpStatus;
                 $context['transport_exception'] = $exception->transportExceptionClass;
@@ -840,6 +1025,21 @@ class AIController extends Controller
         } else {
             Log::warning('AI chat timing', $context);
         }
+
+        $request = request();
+
+        $this->aiRequestLoggingService->record(
+            requestId: $requestId,
+            userId: $request->attributes->get('ai_monitoring_user_id'),
+            operation: $request->attributes->get('ai_monitoring_operation', 'chat'),
+            outcome: $outcome,
+            httpStatus: $status,
+            durationMs: $durationMs,
+            failureCategory: $context['failure_category'] ?? null,
+            providerHttpStatus: $context['provider_http_status'] ?? null,
+            retryable: $context['retryable'] ?? false,
+            retryCount: $context['retry_count'] ?? 0
+        );
 
         return $response;
     }

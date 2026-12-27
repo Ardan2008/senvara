@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import axios from 'axios'
 import { useRoute, useRouter } from 'vue-router'
-import { AlertCircle, Bot, Check, CircleHelp, Clock3, Copy as CopyIcon, Info, LoaderCircle, Menu, Pencil, Plus, RotateCw, Search, Send, ShieldCheck, Sparkles, UserRound } from 'lucide-vue-next'
+import { AlertCircle, Bot, Check, Clock3, Copy as CopyIcon, Info, LoaderCircle, Menu, Pencil, Plus, RotateCw, Search, Send, ShieldCheck, Sparkles, UserRound } from 'lucide-vue-next'
 import ConversationSidebar from '@/components/features/ai/ConversationSidebar.vue'
 import AIResponseRenderer from '@/components/features/ai/AIResponseRenderer.vue'
 import AIApprovalProposalCard from '@/components/features/approval/AIApprovalProposalCard.vue'
@@ -13,7 +13,6 @@ import type { AIChatData, AIChatRequestError, AIChartPayload, AIConversationMess
 import type { ApprovalProposalPayload } from '@/types/approval'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { CardContent } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -786,76 +785,715 @@ onMounted(() => {
 })
 </script>
 
+
+
 <template>
-  <div class="flex h-[calc(100dvh-6.75rem)] min-h-0 min-w-0 rounded-xl border border-slate-200 bg-white shadow-sm sm:h-[calc(100dvh-7.75rem)] lg:h-[calc(100dvh-8.75rem)]">
-    <section class="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="AI Assistant chat">
-      <header class="flex min-h-16 shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-3 sm:px-5">
+  <div class="flex h-[calc(100dvh-6.75rem)] min-h-0 min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_8px_30px_-18px_rgba(15,23,42,0.18)] sm:h-[calc(100dvh-7.75rem)] lg:h-[calc(100dvh-8.75rem)]">
+    <section class="flex min-h-0 min-w-0 flex-1 flex-col bg-white" aria-label="AI Assistant chat">
+      <!-- Header -->
+      <header class="relative z-10 flex min-h-17 shrink-0 items-center justify-between gap-3 border-b border-slate-100 bg-white/95 px-4 backdrop-blur-xl sm:px-6">
         <div class="flex min-w-0 items-center gap-3">
-          <div class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-[#E8F1FF] text-[#2457B8]"><Sparkles class="size-5" /></div>
-          <div class="flex min-w-0 items-center gap-1.5"><h2 class="truncate text-lg font-bold tracking-tight text-[#172B67] sm:text-xl">AI Assistant</h2><Popover><PopoverTrigger as-child><button type="button" aria-label="About AI Assistant" title="About AI Assistant" class="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-blue-50 hover:text-[#2457B8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2457B8] focus-visible:ring-offset-2"><Info class="size-4" /></button></PopoverTrigger><PopoverContent align="start" class="w-[min(19rem,calc(100vw-2rem))] border-blue-100 bg-white p-4 text-sm text-slate-600 shadow-lg"><p class="font-semibold text-[#172B67]">How the AI assistant works</p><p class="mt-1.5 leading-5">Your AI business assistant analyzes business data using business tools and can prepare price or stock change proposals. A proposal is saved as a pending approval request and does not update the product. Product changes are applied only after you review and approve the request.</p></PopoverContent></Popover><p class="hidden truncate text-xs text-slate-500 sm:block">Saved chat history · Each message is analyzed independently</p></div>
+          <div class="relative flex size-10 shrink-0 items-center justify-center rounded-xl bg-linear-to-br from-[#2457B8] to-[#172B67] text-white shadow-sm shadow-blue-900/15">
+            <Sparkles class="size-5" />
+            <span class="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border-2 border-white bg-emerald-500" />
+          </div>
+
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <h2 class="truncate text-[15px] font-bold tracking-tight text-[#172B67] sm:text-base">
+                AI Assistant
+              </h2>
+
+              <Popover>
+                <PopoverTrigger as-child>
+                  <button
+                    type="button"
+                    aria-label="About AI Assistant"
+                    title="About AI Assistant"
+                    class="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-blue-50 hover:text-[#2457B8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2457B8]"
+                  >
+                    <Info class="size-3.5" />
+                  </button>
+                </PopoverTrigger>
+
+                <PopoverContent
+                  align="start"
+                  class="w-[min(19rem,calc(100vw-2rem))] rounded-xl border-slate-200 bg-white p-4 text-sm text-slate-600 shadow-xl"
+                >
+                  <p class="font-semibold text-[#172B67]">
+                    How the AI assistant works
+                  </p>
+                  <p class="mt-2 text-xs leading-5 text-slate-500">
+                    Your AI business assistant analyzes business data using business tools and can prepare price or stock change proposals. A proposal is saved as a pending approval request and does not update the product. Product changes are applied only after you review and approve the request.
+                  </p>
+                </PopoverContent>
+              </Popover>
+            </div>
+
+            <p class="truncate text-[11px] text-slate-400 sm:text-xs">
+              Your intelligent business companion
+            </p>
+          </div>
         </div>
-        <div class="flex shrink-0 items-center gap-1 xl:hidden">
-          <Button variant="ghost" size="icon" aria-label="Search chats" title="Search chats" @click="openSearch"><Search class="size-4" /></Button>
-          <Button variant="outline" size="icon" aria-label="New chat" title="New chat" @click="startNewChat"><Plus class="size-4" /></Button>
-          <Button variant="ghost" size="icon" aria-label="Open conversation history" title="Open conversation history" @click="mobileHistoryOpen = true"><Menu class="size-4" /></Button>
+
+        <div class="flex shrink-0 items-center gap-1.5 xl:hidden">
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Search chats"
+            title="Search chats"
+            class="size-9 rounded-xl text-slate-500 hover:bg-blue-50 hover:text-[#2457B8]"
+            @click="openSearch"
+          >
+            <Search class="size-4" />
+          </Button>
+
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label="New chat"
+            title="New chat"
+            class="size-9 rounded-xl border-slate-200 text-[#2457B8] hover:border-blue-200 hover:bg-blue-50"
+            @click="startNewChat"
+          >
+            <Plus class="size-4" />
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Open conversation history"
+            title="Open conversation history"
+            class="size-9 rounded-xl text-slate-500 hover:bg-blue-50 hover:text-[#2457B8]"
+            @click="mobileHistoryOpen = true"
+          >
+            <Menu class="size-4" />
+          </Button>
         </div>
       </header>
 
-      <Alert v-if="showReadOnlyBanner" class="mx-3 mt-3 w-auto min-w-0 shrink-0 border-blue-200 bg-blue-50/70 sm:mx-5"><ShieldCheck class="size-4 text-[#2457B8]" /><AlertTitle class="text-[#172B67]">Business analysis and change proposals</AlertTitle><AlertDescription class="min-w-0 whitespace-normal">The assistant can analyze business data and prepare price or stock change proposals. Proposals are saved as pending approval requests; products change only after you review and approve a request.</AlertDescription></Alert>
+      <!-- Business proposal notice -->
+      <Alert
+        v-if="showReadOnlyBanner"
+        class="mx-4 mt-4 w-auto shrink-0 rounded-xl border-blue-100 bg-blue-50/60 py-3 sm:mx-6"
+      >
+        <ShieldCheck class="size-4 text-[#2457B8]" />
+        <AlertTitle class="text-xs font-semibold text-[#172B67]">
+          Business analysis and change proposals
+        </AlertTitle>
+        <AlertDescription class="text-xs leading-5 text-slate-600">
+          The assistant can analyze business data and prepare price or stock change proposals. Proposals are saved as pending approval requests; products change only after you review and approve a request.
+        </AlertDescription>
+      </Alert>
 
-      <div ref="conversationElement" class="min-h-0 min-w-0 flex-1 overflow-y-auto px-3 py-4 sm:px-6" role="log" aria-live="polite" aria-label="Conversation">
-        <div v-if="(!activeThreadKey || activeThreadKey.startsWith('draft:')) && !currentMessages.length" class="flex min-h-full flex-col items-center justify-center py-8 text-center">
-          <div class="flex size-14 items-center justify-center rounded-2xl bg-[#E8F1FF] text-[#2457B8]"><Sparkles class="size-7" /></div><h3 class="mt-4 text-lg font-semibold text-[#172B67]">What would you like to understand?</h3><p class="mt-1 max-w-md text-sm text-slate-500">Ask about sales, top products, profit, low stock, expenses, or promotion ideas.</p>
-          <div class="mt-6 grid w-full max-w-2xl grid-cols-1 gap-2 md:grid-cols-2"><Button v-for="example in examples" :key="example.prompt" variant="outline" class="h-auto min-w-0 justify-start whitespace-normal px-3 py-2.5 text-left text-xs leading-5 text-slate-700" @click="sendMessage(example.prompt)"><CircleHelp class="mr-2 size-4 shrink-0 text-[#2457B8]" />{{ example.label }}</Button></div>
+      <!-- Conversation -->
+      <div
+        ref="conversationElement"
+        class="min-h-0 min-w-0 flex-1 overflow-y-auto scroll-smooth px-4 py-6 sm:px-7 sm:py-8"
+        role="log"
+        aria-live="polite"
+        aria-label="Conversation"
+      >
+        <!-- Welcome screen -->
+        <div
+          v-if="(!activeThreadKey || activeThreadKey.startsWith('draft:')) && !currentMessages.length"
+          class="flex min-h-full flex-col items-center justify-center py-8 text-center"
+        >
+          <div class="relative">
+            <div class="flex size-17 items-center justify-center rounded-[22px] bg-linear-to-br from-blue-50 to-indigo-100 text-[#2457B8] shadow-sm shadow-blue-900/5">
+              <Sparkles class="size-8" />
+            </div>
+            <span class="absolute -right-1 -top-1 flex size-5 items-center justify-center rounded-full border-[3px] border-white bg-emerald-500">
+              <span class="size-1.5 rounded-full bg-white" />
+            </span>
+          </div>
+
+          <p class="mt-6 text-[10px] font-bold uppercase tracking-[0.2em] text-[#2457B8]">
+            SENVARA Intelligence
+          </p>
+
+          <h3 class="mt-2 text-xl font-bold tracking-tight text-[#172B67] sm:text-2xl">
+            What would you like to know?
+          </h3>
+
+          <p class="mt-2 max-w-md text-sm leading-6 text-slate-500">
+            Get insights from your business data, understand your performance, and discover your next opportunity.
+          </p>
+
+          <div class="mt-8 grid w-full max-w-2xl grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <button
+              v-for="(example, index) in examples"
+              :key="example.prompt"
+              type="button"
+              class="group flex min-h-16.5 min-w-0 items-center gap-3 rounded-xl border border-slate-200/80 bg-white px-4 py-3 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-200 hover:bg-blue-50/40 hover:shadow-[0_5px_18px_-12px_rgba(36,87,184,0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2457B8]"
+              @click="sendMessage(example.prompt)"
+            >
+              <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-[#2457B8] transition-colors group-hover:bg-blue-100">
+                <Search v-if="index === 0" class="size-4" />
+                <Sparkles v-else-if="index === 1" class="size-4" />
+                <CheckCircle2 v-else-if="index === 2" class="size-4" />
+                <ShieldCheck v-else-if="index === 3" class="size-4" />
+                <Clock3 v-else-if="index === 4" class="size-4" />
+                <Bot v-else class="size-4" />
+              </span>
+
+              <span class="min-w-0 flex-1">
+                <span class="block text-xs font-semibold leading-5 text-slate-700 transition-colors group-hover:text-[#172B67]">
+                  {{ example.label }}
+                </span>
+              </span>
+
+              <span class="shrink-0 text-slate-300 transition-all group-hover:translate-x-0.5 group-hover:text-[#2457B8]">
+                <Plus class="size-4" />
+              </span>
+            </button>
+          </div>
+
+          <div class="mt-7 flex items-center gap-2 text-[11px] text-slate-400">
+            <ShieldCheck class="size-3.5 text-emerald-600" />
+            Your business data stays within your account
+          </div>
         </div>
-        <div v-else-if="isCurrentConversationLoading" class="flex items-center justify-center py-16 text-sm text-slate-500" role="status"><LoaderCircle class="mr-2 size-5 animate-spin" /> Loading conversation...</div>
-        <Alert v-else-if="conversationError" variant="destructive" class="mx-auto max-w-xl"><AlertCircle class="size-4" /><AlertTitle>Unable to load conversation</AlertTitle><AlertDescription>{{ conversationError }}</AlertDescription></Alert>
-        <div v-else-if="currentMessages.length === 0" class="flex min-h-full flex-col items-center justify-center py-12 text-center"><Sparkles class="size-8 text-[#2457B8]" /><h3 class="mt-3 font-semibold text-[#172B67]">Start a new conversation</h3><p class="mt-1 text-sm text-slate-500">Send a message to begin. This chat is saved after your first message.</p></div>
-        <div v-else class="mx-auto max-w-3xl space-y-5">
-          <div v-for="message in currentMessages" :key="message.id" class="group flex items-start gap-3" :class="message.role === 'owner' ? 'justify-end' : 'justify-start'">
-            <span v-if="message.role === 'assistant'" class="mt-1 flex size-8 shrink-0 items-center justify-center rounded-full bg-[#E8F1FF] text-[#2457B8]"><Bot class="size-4" /></span>
-            <div class="max-w-[88%] space-y-2 sm:max-w-[78%]">
-              <div class="rounded-2xl px-4 py-3 text-sm leading-6" :class="message.role === 'owner' ? 'rounded-tr-sm bg-[#2457B8] text-white' : 'rounded-tl-sm border border-slate-200 bg-slate-50 text-slate-700'">
-                <div v-if="message.role === 'owner' && editingMessageId === message.id" class="min-w-[min(72vw,20rem)] space-y-2">
-                  <Textarea v-model="editingDraft" data-ai-edit-textarea aria-label="Edit message" class="max-h-[60vh] min-h-22 resize-none border-white/30 bg-white text-slate-900 focus-visible:ring-white/70" @input="resizeEditingTextarea" @keydown="onEditKeydown" />
-                  <p v-if="editError" class="whitespace-pre-wrap text-xs leading-5 text-red-100" role="alert">{{ editError }}</p>
+
+        <!-- Loading conversation -->
+        <div
+          v-else-if="isCurrentConversationLoading"
+          class="flex min-h-full flex-col items-center justify-center gap-3 text-sm text-slate-500"
+          role="status"
+        >
+          <div class="flex size-11 items-center justify-center rounded-xl bg-blue-50">
+            <LoaderCircle class="size-5 animate-spin text-[#2457B8]" />
+          </div>
+          <p class="font-medium">Loading conversation...</p>
+          <p class="text-xs text-slate-400">Getting your chat history ready</p>
+        </div>
+
+        <!-- Conversation error -->
+        <Alert
+          v-else-if="conversationError"
+          variant="destructive"
+          class="mx-auto max-w-xl rounded-xl"
+        >
+          <AlertCircle class="size-4" />
+          <AlertTitle>Unable to load conversation</AlertTitle>
+          <AlertDescription>{{ conversationError }}</AlertDescription>
+        </Alert>
+
+        <!-- Empty conversation -->
+        <div
+          v-else-if="currentMessages.length === 0"
+          class="flex min-h-full flex-col items-center justify-center py-12 text-center"
+        >
+          <div class="flex size-12 items-center justify-center rounded-2xl bg-blue-50 text-[#2457B8]">
+            <Sparkles class="size-6" />
+          </div>
+          <h3 class="mt-4 text-sm font-semibold text-[#172B67]">
+            Start a new conversation
+          </h3>
+          <p class="mt-1 max-w-xs text-xs leading-5 text-slate-500">
+            Send a message to begin. This chat is saved after your first message.
+          </p>
+        </div>
+
+        <!-- Messages -->
+        <div v-else class="mx-auto max-w-3xl space-y-7">
+          <div
+            v-for="message in currentMessages"
+            :key="message.id"
+            class="group flex items-start gap-3 sm:gap-3.5"
+            :class="message.role === 'owner' ? 'justify-end' : 'justify-start'"
+          >
+            <!-- Assistant avatar -->
+            <span
+              v-if="message.role === 'assistant'"
+              class="mt-1 flex size-8 shrink-0 items-center justify-center rounded-xl bg-linear-to-br from-blue-50 to-indigo-100 text-[#2457B8]"
+            >
+              <Bot class="size-4" />
+            </span>
+
+            <div class="min-w-0 max-w-[88%] space-y-1.5 sm:max-w-[80%]">
+              <!-- Message bubble -->
+              <div
+                class="rounded-2xl px-4 py-3.5 text-sm leading-6"
+                :class="message.role === 'owner'
+                  ? 'rounded-tr-md bg-[#2457B8] text-white shadow-sm shadow-blue-900/10'
+                  : 'rounded-tl-md border border-slate-200/80 bg-slate-50/80 text-slate-700'"
+              >
+                <!-- Edit message -->
+                <div
+                  v-if="message.role === 'owner' && editingMessageId === message.id"
+                  class="min-w-[min(72vw,20rem)] space-y-3"
+                >
+                  <Textarea
+                    v-model="editingDraft"
+                    data-ai-edit-textarea
+                    aria-label="Edit message"
+                    class="max-h-[60vh] min-h-22 resize-none rounded-xl border-white/30 bg-white text-slate-900 focus-visible:ring-white/70"
+                    @input="resizeEditingTextarea"
+                    @keydown="onEditKeydown"
+                  />
+
+                  <p
+                    v-if="editError"
+                    class="whitespace-pre-wrap text-xs leading-5 text-red-100"
+                    role="alert"
+                  >
+                    {{ editError }}
+                  </p>
+
                   <div class="flex justify-end gap-2">
-                    <Button type="button" variant="ghost" size="sm" class="min-h-9 text-white hover:bg-white/15 hover:text-white" :disabled="editPending" @click="cancelMessageEdit">Cancel</Button>
-                    <Button type="button" size="sm" class="min-h-9 bg-white text-[#172B67] hover:bg-blue-50" :disabled="!canSendEditedMessage" @click="sendEditedMessage()"><LoaderCircle v-if="editPending" class="mr-2 size-3.5 animate-spin" />Send</Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      class="min-h-9 rounded-lg text-white hover:bg-white/15 hover:text-white"
+                      :disabled="editPending"
+                      @click="cancelMessageEdit"
+                    >
+                      Cancel
+                    </Button>
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      class="min-h-9 rounded-lg bg-white px-3 text-[#172B67] hover:bg-blue-50"
+                      :disabled="!canSendEditedMessage"
+                      @click="sendEditedMessage()"
+                    >
+                      <LoaderCircle
+                        v-if="editPending"
+                        class="mr-2 size-3.5 animate-spin"
+                      />
+                      Send
+                    </Button>
                   </div>
                 </div>
-                <p v-else-if="message.role === 'owner'" class="whitespace-pre-wrap">{{ message.text }}</p>
-                <div v-else-if="message.state === 'loading'" class="flex items-center gap-2 text-slate-500"><LoaderCircle class="size-4 animate-spin" /> Reviewing the available business data...</div>
-                <p v-else-if="message.state === 'error'" class="whitespace-pre-wrap text-red-700">{{ message.error }}</p>
-                <div v-else>
-                  <AIResponseRenderer :content="message.text" :tool-used="message.toolUsed" :tool-data="message.toolData" :charts="message.charts" :conversation-id="activeConversationId" :message-id="message.databaseId" />
-                  <AIApprovalProposalCard v-if="message.approvalProposal" :proposal="message.approvalProposal" />
+
+                <!-- Owner message -->
+                <p
+                  v-else-if="message.role === 'owner'"
+                  class="whitespace-pre-wrap wrap-break-word"
+                >
+                  {{ message.text }}
+                </p>
+
+                <!-- Assistant loading -->
+                <div
+                  v-else-if="message.state === 'loading'"
+                  class="flex items-center gap-3 py-1 text-slate-500"
+                >
+                  <span class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-blue-50">
+                    <Sparkles class="size-3.5 text-[#2457B8]" />
+                  </span>
+                  <span class="text-xs font-medium">
+                    Reviewing the available business data...
+                  </span>
+                  <span class="ml-auto flex gap-1">
+                    <span class="size-1.5 animate-pulse rounded-full bg-blue-300" />
+                    <span class="size-1.5 animate-pulse rounded-full bg-blue-400 [animation-delay:150ms]" />
+                    <span class="size-1.5 animate-pulse rounded-full bg-blue-500 [animation-delay:300ms]" />
+                  </span>
+                </div>
+
+                <!-- Assistant error -->
+                <p
+                  v-else-if="message.state === 'error'"
+                  class="whitespace-pre-wrap text-red-700"
+                >
+                  {{ message.error }}
+                </p>
+
+                <!-- Assistant response -->
+                <div v-else class="min-w-0">
+                  <AIResponseRenderer
+                    :content="message.text"
+                    :tool-used="message.toolUsed"
+                    :tool-data="message.toolData"
+                    :charts="message.charts"
+                    :conversation-id="activeConversationId"
+                    :message-id="message.databaseId"
+                  />
+
+                  <AIApprovalProposalCard
+                    v-if="message.approvalProposal"
+                    :proposal="message.approvalProposal"
+                  />
                 </div>
               </div>
-              <div v-if="message.role === 'owner' && editingMessageId !== message.id" class="flex h-8 justify-end gap-1 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
-                <Button v-if="canEditMessage(message)" type="button" variant="ghost" size="icon" class="size-8 text-slate-500 hover:bg-blue-50 hover:text-[#2457B8]" aria-label="Edit message" title="Edit message" :disabled="editPending || isCurrentThreadPending" @click="startMessageEdit(message)"><Pencil class="size-4" /></Button>
-                <Button type="button" variant="ghost" size="icon" class="size-8 text-slate-500 hover:bg-blue-50 hover:text-[#2457B8]" :aria-label="copiedMessageId === message.id ? 'Copied' : 'Copy message'" :title="copiedMessageId === message.id ? 'Copied' : 'Copy message'" @click="copyUserMessage(message)"><Check v-if="copiedMessageId === message.id" class="size-4 text-emerald-600" /><CopyIcon v-else class="size-4" /></Button>
+
+              <!-- Owner message actions -->
+              <div
+                v-if="message.role === 'owner' && editingMessageId !== message.id"
+                class="flex h-8 justify-end gap-1 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+              >
+                <Button
+                  v-if="canEditMessage(message)"
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  class="size-8 rounded-lg text-slate-400 hover:bg-blue-50 hover:text-[#2457B8]"
+                  aria-label="Edit message"
+                  title="Edit message"
+                  :disabled="editPending || isCurrentThreadPending"
+                  @click="startMessageEdit(message)"
+                >
+                  <Pencil class="size-3.5" />
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  class="size-8 rounded-lg text-slate-400 hover:bg-blue-50 hover:text-[#2457B8]"
+                  :aria-label="copiedMessageId === message.id ? 'Copied' : 'Copy message'"
+                  :title="copiedMessageId === message.id ? 'Copied' : 'Copy message'"
+                  @click="copyUserMessage(message)"
+                >
+                  <Check
+                    v-if="copiedMessageId === message.id"
+                    class="size-3.5 text-emerald-600"
+                  />
+                  <CopyIcon v-else class="size-3.5" />
+                </Button>
               </div>
-              <div v-if="message.role === 'assistant' && message.state === 'error'" class="pl-1"><Button variant="outline" size="sm" class="gap-2" :disabled="isCurrentThreadPending" @click="retryMessage(message)"><RotateCw class="size-3.5" /> Retry</Button></div>
+
+              <!-- Retry -->
+              <div
+                v-if="message.role === 'assistant' && message.state === 'error'"
+                class="pl-1 pt-1"
+              >
+                <Button
+                  variant="outline"
+                  size="sm"
+                  class="h-8 gap-2 rounded-lg border-slate-200 text-xs text-slate-600 hover:border-blue-200 hover:bg-blue-50 hover:text-[#2457B8]"
+                  :disabled="isCurrentThreadPending"
+                  @click="retryMessage(message)"
+                >
+                  <RotateCw class="size-3.5" />
+                  Retry response
+                </Button>
+              </div>
             </div>
-            <span v-if="message.role === 'owner'" class="mt-1 flex size-8 shrink-0 items-center justify-center rounded-full bg-[#2457B8] text-white"><UserRound class="size-4" /></span>
+
+            <!-- Owner avatar -->
+            <span
+              v-if="message.role === 'owner'"
+              class="mt-1 flex size-8 shrink-0 items-center justify-center rounded-xl bg-[#2457B8] text-white shadow-sm shadow-blue-900/10"
+            >
+              <UserRound class="size-4" />
+            </span>
           </div>
         </div>
       </div>
 
-      <CardContent class="w-full min-w-0 shrink-0 border-t border-slate-100 p-3 sm:p-4"><form class="mx-auto flex w-full min-w-0 max-w-3xl items-end gap-2 sm:gap-3" @submit.prevent="sendMessage()"><label class="sr-only" for="ai-message">Message</label><Textarea id="ai-message" v-model="draft" rows="1" class="min-h-12 min-w-0 flex-1 resize-none overflow-y-hidden text-sm" placeholder="Ask about your business..." @keydown="handleKeydown" /><Button type="submit" size="icon" class="size-12 shrink-0" :disabled="!canSend" aria-label="Send message"><LoaderCircle v-if="isCurrentThreadPending" class="size-4 animate-spin" /><Send v-else class="size-4" /></Button></form><div class="mx-auto mt-2 flex w-full max-w-3xl flex-wrap justify-between gap-x-3 gap-y-1 px-1 text-[11px] text-slate-400"><span>Enter to send · Shift+Enter for a new line</span></div></CardContent>
+      <!-- Composer -->
+      <div class="relative z-10 shrink-0 border-t border-slate-100 bg-white px-3 pb-3 pt-3 sm:px-6 sm:pb-4">
+        <form
+          class="mx-auto w-full max-w-3xl"
+          @submit.prevent="sendMessage()"
+        >
+          <div class="flex items-end gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-[0_4px_20px_-12px_rgba(15,23,42,0.2)] transition-all focus-within:border-blue-300 focus-within:shadow-[0_5px_24px_-12px_rgba(36,87,184,0.3)]">
+            <label class="sr-only" for="ai-message">
+              Message
+            </label>
+
+            <Textarea
+              id="ai-message"
+              v-model="draft"
+              rows="1"
+              class="max-h-36 min-h-10 min-w-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-2 py-2.5 text-sm shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
+              placeholder="Message your AI assistant..."
+              @keydown="handleKeydown"
+            />
+
+            <Button
+              type="submit"
+              size="icon"
+              class="size-10 shrink-0 rounded-xl bg-[#2457B8] text-white shadow-sm shadow-blue-900/15 transition-all hover:bg-[#1d489c] disabled:bg-slate-100 disabled:text-slate-400 disabled:shadow-none"
+              :disabled="!canSend"
+              aria-label="Send message"
+            >
+              <LoaderCircle
+                v-if="isCurrentThreadPending"
+                class="size-4 animate-spin"
+              />
+              <Send v-else class="size-4" />
+            </Button>
+          </div>
+
+          <div class="mx-auto mt-2 flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1">
+            <span class="text-[10px] text-slate-400 sm:text-[11px]">
+              Enter to send · Shift+Enter for a new line
+            </span>
+            <span class="flex items-center gap-1 text-[10px] text-slate-400 sm:text-[11px]">
+              <ShieldCheck class="size-3 text-emerald-600" />
+              AI-powered business insights
+            </span>
+          </div>
+        </form>
+      </div>
     </section>
 
-    <div class="hidden h-full min-h-0 shrink-0 xl:block"><ConversationSidebar :expanded="sidebarExpanded" :conversations="conversations" :active-conversation-id="activeConversationId" :is-loading="conversationsLoading" :error-message="conversationsError" @toggle="sidebarExpanded = !sidebarExpanded" @new-chat="startNewChat" @search="openSearch" @select="onSidebarSelect" @pin="toggleConversationPin" @rename="openRenameDialog" @share="openShareDialog" @copy-link="copyConversationLink" @delete="openDeleteDialog" /></div>
+    <!-- Desktop conversation sidebar -->
+    <div class="hidden h-full min-h-0 shrink-0 xl:block">
+      <ConversationSidebar
+        :expanded="sidebarExpanded"
+        :conversations="conversations"
+        :active-conversation-id="activeConversationId"
+        :is-loading="conversationsLoading"
+        :error-message="conversationsError"
+        @toggle="sidebarExpanded = !sidebarExpanded"
+        @new-chat="startNewChat"
+        @search="openSearch"
+        @select="onSidebarSelect"
+        @pin="toggleConversationPin"
+        @rename="openRenameDialog"
+        @share="openShareDialog"
+        @copy-link="copyConversationLink"
+        @delete="openDeleteDialog"
+      />
+    </div>
 
-    <Sheet v-model:open="mobileHistoryOpen"><SheetContent side="right" class="w-[min(22rem,88vw)] max-w-none border-l-0 p-0"><SheetTitle class="sr-only">Conversation history</SheetTitle><ConversationSidebar expanded :conversations="conversations" :active-conversation-id="activeConversationId" :is-loading="conversationsLoading" :error-message="conversationsError" @toggle="mobileHistoryOpen = false" @new-chat="startNewChat" @search="openSearch" @select="onSidebarSelect" @pin="toggleConversationPin" @rename="openRenameDialog" @share="openShareDialog" @copy-link="copyConversationLink" @delete="openDeleteDialog" /></SheetContent></Sheet>
+    <!-- Mobile history -->
+    <Sheet v-model:open="mobileHistoryOpen">
+      <SheetContent
+        side="right"
+        class="w-[min(22rem,88vw)] max-w-none border-l border-slate-200 bg-white p-0"
+      >
+        <SheetTitle class="sr-only">
+          Conversation history
+        </SheetTitle>
 
-    <Dialog v-model:open="searchOpen" @update:open="handleSearchOpenChange"><DialogContent class="flex max-h-[85vh] flex-col overflow-hidden p-0 sm:max-w-xl"><DialogHeader class="px-5 pb-0 pt-5"><DialogTitle>Search chats</DialogTitle><DialogDescription class="sr-only">Search conversation titles and your messages.</DialogDescription></DialogHeader><div class="relative px-5"><Search class="absolute left-8 top-1/2 size-4 -translate-y-1/2 text-slate-400" /><Input v-model="searchQuery" class="pl-9" placeholder="Search your conversations..." aria-label="Search your conversations" autofocus /></div><div class="min-h-0 flex-1 overflow-y-auto px-3 pb-3"><p class="px-2 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{{ searchQuery.trim() ? 'Search results' : 'Recent chats' }}</p><div v-if="searchLoading" class="flex items-center justify-center py-8 text-sm text-slate-500"><LoaderCircle class="mr-2 size-4 animate-spin" /> Searching...</div><Alert v-else-if="searchError" variant="destructive" class="mx-2"><AlertCircle class="size-4" /><AlertTitle>Search failed</AlertTitle><AlertDescription>{{ searchError }}</AlertDescription></Alert><p v-else-if="searchResults.length === 0" class="px-2 py-8 text-center text-sm text-slate-500">{{ searchQuery.trim() ? 'No conversations found.' : 'No conversations yet.' }}</p><div v-else class="space-y-1"><Button v-for="conversation in searchResults" :key="conversation.id" variant="ghost" class="h-auto w-full justify-start gap-3 px-3 py-3 text-left" @click="chooseSearchResult(conversation.id)"><Clock3 class="size-4 shrink-0 text-[#2457B8]" /><span class="min-w-0 flex-1"><span class="block truncate text-sm font-medium text-[#172B67]">{{ conversation.title }}</span><span class="mt-1 block text-xs text-slate-400">Updated {{ formatUpdatedAt(conversation.updated_at) }}</span></span></Button></div></div></DialogContent></Dialog>
+        <ConversationSidebar
+          expanded
+          :conversations="conversations"
+          :active-conversation-id="activeConversationId"
+          :is-loading="conversationsLoading"
+          :error-message="conversationsError"
+          @toggle="mobileHistoryOpen = false"
+          @new-chat="startNewChat"
+          @search="openSearch"
+          @select="onSidebarSelect"
+          @pin="toggleConversationPin"
+          @rename="openRenameDialog"
+          @share="openShareDialog"
+          @copy-link="copyConversationLink"
+          @delete="openDeleteDialog"
+        />
+      </SheetContent>
+    </Sheet>
 
-    <Dialog :open="renameTarget !== null" @update:open="handleRenameOpenChange"><DialogContent><DialogHeader><DialogTitle>Rename chat</DialogTitle><DialogDescription>Choose a name up to 100 characters.</DialogDescription></DialogHeader><form class="space-y-4" @submit.prevent="saveConversationRename"><Input v-model="renameTitle" maxlength="100" aria-label="Chat name" autofocus /><p class="text-right text-xs text-slate-400">{{ renameTitle.trim().length }}/100</p><Alert v-if="renameError" variant="destructive"><AlertCircle class="size-4" /><AlertDescription>{{ renameError }}</AlertDescription></Alert><DialogFooter><Button type="button" variant="outline" :disabled="renameLoading" @click="closeRenameDialog">Cancel</Button><Button type="submit" :disabled="!canSaveRename"><LoaderCircle v-if="renameLoading" class="mr-2 size-4 animate-spin" />Save</Button></DialogFooter></form></DialogContent></Dialog>
+    <!-- Search chats -->
+    <Dialog
+      v-model:open="searchOpen"
+      @update:open="handleSearchOpenChange"
+    >
+      <DialogContent class="flex max-h-[85vh] flex-col overflow-hidden rounded-2xl border-slate-200 p-0 shadow-2xl sm:max-w-xl">
+        <DialogHeader class="px-5 pb-1 pt-5">
+          <DialogTitle class="text-base font-bold text-[#172B67]">
+            Search conversations
+          </DialogTitle>
+          <DialogDescription class="text-xs text-slate-500">
+            Find a previous chat by its title or message.
+          </DialogDescription>
+        </DialogHeader>
 
+        <div class="relative px-5 py-2">
+          <Search class="absolute left-8 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+          <Input
+            v-model="searchQuery"
+            class="h-11 rounded-xl border-slate-200 bg-slate-50 pl-9 text-sm focus-visible:bg-white"
+            placeholder="Search your conversations..."
+            aria-label="Search your conversations"
+            autofocus
+          />
+        </div>
 
-    <Dialog :open="shareTarget !== null" @update:open="handleShareOpenChange"><DialogContent><DialogHeader><DialogTitle>Share chat</DialogTitle><DialogDescription>This link opens the conversation for its owner after they sign in. It does not make the conversation public or grant access to anyone else.</DialogDescription></DialogHeader><div v-if="shareTarget" class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-3"><p class="text-xs font-medium uppercase tracking-wide text-slate-500">Private conversation</p><p class="mt-1 truncate text-sm font-semibold text-[#172B67]">{{ shareTarget.title }}</p></div><DialogFooter><Button type="button" variant="outline" @click="shareTarget = null">Close</Button><Button type="button" :disabled="!shareTarget" @click="shareTarget && copyConversationLink(shareTarget, true)"><CopyIcon class="mr-2 size-4" />Copy link</Button></DialogFooter></DialogContent></Dialog>
+        <div class="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+          <div class="flex items-center justify-between px-2 py-2">
+            <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              {{ searchQuery.trim() ? 'Search results' : 'Recent chats' }}
+            </p>
+            <span
+              v-if="!searchLoading && searchResults.length"
+              class="text-[10px] text-slate-400"
+            >
+              {{ searchResults.length }} conversations
+            </span>
+          </div>
 
+          <div
+            v-if="searchLoading"
+            class="flex flex-col items-center justify-center gap-2 py-10 text-sm text-slate-500"
+          >
+            <LoaderCircle class="size-5 animate-spin text-[#2457B8]" />
+            <span class="text-xs">Searching conversations...</span>
+          </div>
+
+          <Alert
+            v-else-if="searchError"
+            variant="destructive"
+            class="mx-2 rounded-xl"
+          >
+            <AlertCircle class="size-4" />
+            <AlertTitle>Search failed</AlertTitle>
+            <AlertDescription>{{ searchError }}</AlertDescription>
+          </Alert>
+
+          <div
+            v-else-if="searchResults.length === 0"
+            class="flex flex-col items-center justify-center py-10 text-center"
+          >
+            <div class="flex size-10 items-center justify-center rounded-xl bg-slate-100 text-slate-400">
+              <Search class="size-4" />
+            </div>
+            <p class="mt-3 text-sm font-medium text-slate-600">
+              {{ searchQuery.trim() ? 'No conversations found' : 'No conversations yet' }}
+            </p>
+            <p class="mt-1 text-xs text-slate-400">
+              Try another search term.
+            </p>
+          </div>
+
+          <div v-else class="space-y-1">
+            <Button
+              v-for="conversation in searchResults"
+              :key="conversation.id"
+              variant="ghost"
+              class="h-auto w-full justify-start gap-3 rounded-xl px-3 py-3 text-left hover:bg-blue-50/70"
+              @click="chooseSearchResult(conversation.id)"
+            >
+              <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-[#2457B8]">
+                <Clock3 class="size-4" />
+              </span>
+              <span class="min-w-0 flex-1">
+                <span class="block truncate text-sm font-semibold text-[#172B67]">
+                  {{ conversation.title }}
+                </span>
+                <span class="mt-1 block text-[11px] text-slate-400">
+                  Updated {{ formatUpdatedAt(conversation.updated_at) }}
+                </span>
+              </span>
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+
+    <!-- Rename chat -->
+    <Dialog
+      :open="renameTarget !== null"
+      @update:open="handleRenameOpenChange"
+    >
+      <DialogContent class="rounded-2xl border-slate-200 shadow-2xl sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle class="text-base font-bold text-[#172B67]">
+            Rename conversation
+          </DialogTitle>
+          <DialogDescription class="text-xs leading-5 text-slate-500">
+            Give this conversation a name that is easy to recognize.
+          </DialogDescription>
+        </DialogHeader>
+
+        <form class="space-y-4" @submit.prevent="saveConversationRename">
+          <div class="space-y-2">
+            <label class="text-xs font-semibold text-slate-600">
+              Conversation name
+            </label>
+            <Input
+              v-model="renameTitle"
+              maxlength="100"
+              aria-label="Chat name"
+              autofocus
+              class="h-10 rounded-xl border-slate-200"
+            />
+            <p class="text-right text-[11px] text-slate-400">
+              {{ renameTitle.trim().length }}/100
+            </p>
+          </div>
+
+          <Alert v-if="renameError" variant="destructive" class="rounded-xl">
+            <AlertCircle class="size-4" />
+            <AlertDescription>{{ renameError }}</AlertDescription>
+          </Alert>
+
+          <DialogFooter class="gap-2 sm:gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              class="rounded-xl"
+              :disabled="renameLoading"
+              @click="closeRenameDialog"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              class="rounded-xl bg-[#2457B8] hover:bg-[#1d489c]"
+              :disabled="!canSaveRename"
+            >
+              <LoaderCircle
+                v-if="renameLoading"
+                class="mr-2 size-4 animate-spin"
+              />
+              Save changes
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+
+    <!-- Share chat -->
+    <Dialog
+      :open="shareTarget !== null"
+      @update:open="handleShareOpenChange"
+    >
+      <DialogContent class="rounded-2xl border-slate-200 shadow-2xl sm:max-w-md">
+        <DialogHeader>
+          <div class="mb-1 flex size-10 items-center justify-center rounded-xl bg-blue-50 text-[#2457B8]">
+            <CopyIcon class="size-5" />
+          </div>
+          <DialogTitle class="text-base font-bold text-[#172B67]">
+            Share conversation
+          </DialogTitle>
+          <DialogDescription class="text-xs leading-5 text-slate-500">
+            This link opens the conversation for its owner after they sign in. It does not make the conversation public or grant access to anyone else.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div
+          v-if="shareTarget"
+          class="rounded-xl border border-blue-100 bg-blue-50/50 p-3.5"
+        >
+          <div class="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-[#2457B8]">
+            <ShieldCheck class="size-3.5" />
+            Private conversation
+          </div>
+          <p class="mt-2 truncate text-sm font-semibold text-[#172B67]">
+            {{ shareTarget.title }}
+          </p>
+        </div>
+
+        <DialogFooter class="gap-2 sm:gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            class="rounded-xl"
+            @click="shareTarget = null"
+          >
+            Close
+          </Button>
+          <Button
+            type="button"
+            class="rounded-xl bg-[#2457B8] hover:bg-[#1d489c]"
+            :disabled="!shareTarget"
+            @click="shareTarget && copyConversationLink(shareTarget, true)"
+          >
+            <CopyIcon class="mr-2 size-4" />
+            Copy private link
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>

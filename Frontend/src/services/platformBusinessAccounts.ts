@@ -2,7 +2,9 @@ import api from '@/services/api'
 import { PLATFORM_API_ENDPOINTS, platformResponseData } from '@/services/platformApi'
 
 import type {
+  BusinessAccountDetail,
   BusinessAccountFilters,
+  BusinessAccountStatus,
   PaginatedBusinessAccounts,
 } from '@/types/platformBusinessAccount'
 
@@ -114,7 +116,43 @@ export function adaptPaginatedBusinessAccounts(value: unknown): PaginatedBusines
   }
 }
 
-/** Calls a proposed endpoint that is not currently implemented by the backend. */
+export function adaptBusinessAccountDetail(value: unknown): BusinessAccountDetail | null {
+  if (
+    !isRecord(value)
+    || !hasExactKeys(value, [
+      'id',
+      'display_name',
+      'email',
+      'registered_at',
+      'status',
+      'total_products',
+      'total_sales',
+    ])
+    || !isPositiveInteger(value.id)
+    || typeof value.display_name !== 'string'
+    || value.display_name.trim().length === 0
+    || typeof value.email !== 'string'
+    || value.email.trim().length === 0
+    || !isIso8601WithOffset(value.registered_at)
+    || (value.status !== 'active' && value.status !== 'inactive')
+    || !isNonNegativeInteger(value.total_products)
+    || !isNonNegativeInteger(value.total_sales)
+  ) {
+    return null
+  }
+
+  return {
+    id: value.id,
+    display_name: value.display_name,
+    email: value.email,
+    registered_at: value.registered_at,
+    status: value.status,
+    total_products: value.total_products,
+    total_sales: value.total_sales,
+  }
+}
+
+/** Retrieves paginated business account records from the platform API. */
 export async function getPlatformBusinessAccounts(
   filters: BusinessAccountFilters = {},
 ): Promise<PaginatedBusinessAccounts> {
@@ -124,6 +162,56 @@ export async function getPlatformBusinessAccounts(
   const result = adaptPaginatedBusinessAccounts(platformResponseData(response.data))
 
   if (!result) throw new TypeError('Invalid platform business accounts response.')
+
+  return result
+}
+
+export async function getPlatformBusinessAccountDetails(
+  id: number,
+): Promise<BusinessAccountDetail> {
+  if (!isPositiveInteger(id)) {
+    throw new TypeError('Invalid business account ID.')
+  }
+
+  const response = await api.get<unknown>(
+    `${PLATFORM_API_ENDPOINTS.businessAccounts}/${id}`,
+  )
+
+  const result = adaptBusinessAccountDetail(
+    platformResponseData(response.data),
+  )
+
+  if (!result) {
+    throw new TypeError('Invalid platform business account detail response.')
+  }
+
+  return result
+}
+
+export async function updatePlatformBusinessAccountStatus(
+  id: number,
+  status: BusinessAccountStatus,
+): Promise<BusinessAccountDetail> {
+  if (!isPositiveInteger(id)) {
+    throw new TypeError('Invalid business account ID.')
+  }
+
+  if (status !== 'active' && status !== 'inactive') {
+    throw new TypeError('Invalid business account status.')
+  }
+
+  const response = await api.patch<unknown>(
+    `${PLATFORM_API_ENDPOINTS.businessAccounts}/${id}/status`,
+    { status },
+  )
+
+  const result = adaptBusinessAccountDetail(
+    platformResponseData(response.data),
+  )
+
+  if (!result) {
+    throw new TypeError('Invalid platform business account status response.')
+  }
 
   return result
 }

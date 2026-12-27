@@ -34,3 +34,7 @@ Desktop.ini
 # IDE
 .idea/
 .vscode/
+
+# Internal Markdown documentation
+*.md
+!/README.md

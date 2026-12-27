@@ -1,5 +1,6 @@
+
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import axios from 'axios'
 import {
   AlertCircle,
@@ -15,6 +16,7 @@ import {
   Search,
   Tag,
   Trash2,
+  X,
 } from 'lucide-vue-next'
 
 import {
@@ -40,6 +42,7 @@ type StatusFilter = 'all' | 'active' | 'inactive'
 const products = ref<Product[]>([])
 const { confirm } = useConfirm()
 const notify = useNotification()
+
 const searchQuery = ref('')
 const selectedStatus = ref<StatusFilter>('all')
 
@@ -61,44 +64,58 @@ const pendingDeleteId = ref<number | null>(null)
 const errorMessage = ref('')
 let fetchVersion = 0
 
-function formatCurrency(value: string): string {
-  return new Intl.NumberFormat('en-US', {
+const statusOptions: { label: string; value: StatusFilter }[] = [
+  { label: 'All', value: 'all' },
+  { label: 'Active', value: 'active' },
+  { label: 'Inactive', value: 'inactive' },
+]
+
+const paginationStart = computed(() => {
+  if (totalProducts.value === 0) return 0
+  return (currentPage.value - 1) * perPage + 1
+})
+
+const paginationEnd = computed(() => {
+  return Math.min(currentPage.value * perPage, totalProducts.value)
+})
+
+function formatCurrency(value: string | number): string {
+  const amount = Number(value)
+
+  return new Intl.NumberFormat('id-ID', {
     style: 'currency',
     currency: 'IDR',
     maximumFractionDigits: 0,
-  }).format(Number(value))
+  }).format(Number.isFinite(amount) ? amount : 0)
 }
 
-function getStockStatus(product: Product): {
-  label: string
-  class: string
-} {
+function getStockStatus(product: Product) {
   if (product.stock === 0) {
     return {
       label: 'Out of Stock',
-      class: 'bg-red-50 text-red-700 border-red-200',
+      class: 'border-red-200 bg-red-50 text-red-700',
+      dot: 'bg-red-500',
     }
   }
 
   if (product.stock <= product.minimum_stock) {
     return {
       label: 'Low Stock',
-      class: 'bg-amber-50 text-amber-700 border-amber-200',
+      class: 'border-amber-200 bg-amber-50 text-amber-700',
+      dot: 'bg-amber-500',
     }
   }
 
   return {
     label: 'In Stock',
-    class: 'bg-green-50 text-green-700 border-green-200',
+    class: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+    dot: 'bg-emerald-500',
   }
 }
 
 function getErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
-    if (error.response?.status === 401) {
-      return ''
-    }
-
+    if (error.response?.status === 401) return ''
     return 'Unable to load products. Please try again.'
   }
 
@@ -107,6 +124,7 @@ function getErrorMessage(error: unknown): string {
 
 async function fetchProducts(page = 1): Promise<void> {
   const requestVersion = ++fetchVersion
+
   isLoading.value = true
   errorMessage.value = ''
 
@@ -117,9 +135,7 @@ async function fetchProducts(page = 1): Promise<void> {
 
   const search = searchQuery.value.trim()
 
-  if (search) {
-    filters.search = search
-  }
+  if (search) filters.search = search
 
   if (selectedStatus.value === 'active') {
     filters.is_active = 1
@@ -138,13 +154,16 @@ async function fetchProducts(page = 1): Promise<void> {
     totalProducts.value = response.data.total
   } catch (error) {
     if (requestVersion !== fetchVersion) return
+
     errorMessage.value = getErrorMessage(error)
     products.value = []
     totalProducts.value = 0
     currentPage.value = 1
     lastPage.value = 1
   } finally {
-    if (requestVersion === fetchVersion) isLoading.value = false
+    if (requestVersion === fetchVersion) {
+      isLoading.value = false
+    }
   }
 }
 
@@ -154,6 +173,7 @@ function handleSearch(): void {
 
 function handleStatusChange(status: StatusFilter): void {
   if (selectedStatus.value === status) return
+
   selectedStatus.value = status
   fetchProducts(1)
 }
@@ -165,10 +185,7 @@ function clearFilters(): void {
 }
 
 function handlePageChange(page: number): void {
-  if (page < 1 || page > lastPage.value || isLoading.value) {
-    return
-  }
-
+  if (page < 1 || page > lastPage.value || isLoading.value) return
   fetchProducts(page)
 }
 
@@ -197,16 +214,15 @@ function openEditDialog(product: Product): void {
 }
 
 async function openDeleteDialog(product: Product): Promise<void> {
-  if (pendingDeleteId.value !== null || isDeleting.value) {
-    return
-  }
+  if (pendingDeleteId.value !== null || isDeleting.value) return
 
   pendingDeleteId.value = product.id
 
   try {
     const confirmed = await confirm({
       title: 'Delete this product?',
-      description: 'This will remove the product from your workspace. This action cannot be undone.',
+      description:
+        'This will remove the product from your workspace. This action cannot be undone.',
       confirmLabel: 'Delete product',
       cancelLabel: 'Cancel',
       variant: 'destructive',
@@ -222,6 +238,7 @@ async function openDeleteDialog(product: Product): Promise<void> {
     if (!confirmed) return
 
     isDeleting.value = true
+
     await deleteProduct(product.id)
 
     notify.success('Product deleted successfully.')
@@ -236,7 +253,9 @@ async function openDeleteDialog(product: Product): Promise<void> {
     if (axios.isAxiosError(error) && error.response?.status === 401) return
 
     if (axios.isAxiosError(error) && error.response?.status === 404) {
-      notify.error('This product could not be found. It may already have been deleted.')
+      notify.error(
+        'This product could not be found. It may already have been deleted.',
+      )
     } else {
       notify.error('Unable to delete this product. Please try again.')
     }
@@ -252,48 +271,56 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="space-y-6">
-    <!-- Page Introduction -->
-    <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+  <div class="space-y-6 pb-6">
+    <!-- Header -->
+    <section class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
       <div>
-        <h2 class="text-2xl font-bold tracking-tight text-[#172B67]">
-          Products
-        </h2>
+        <div class="flex items-center gap-2">
+          <h2 class="text-2xl font-bold tracking-tight text-[#172B67]">
+            Products
+          </h2>
+          <Badge variant="secondary" class="rounded-md font-medium">
+            {{ totalProducts.toLocaleString('en-US') }} items
+          </Badge>
+        </div>
 
-        <p class="mt-1 text-sm text-slate-500">
-          Manage your products, prices, and stock levels.
+        <p class="mt-1.5 text-sm text-slate-500">
+          Manage your product catalog, pricing, and inventory.
         </p>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2">
-        <Button class="gap-2" @click="isCreateDialogOpen = true">
-          <Plus class="size-4" />
-          Add Product
-        </Button>
-
+      <div class="flex items-center gap-2">
         <Button
           variant="outline"
-          class="gap-2"
+          size="icon"
+          class="size-10 rounded-xl border-slate-200 bg-white text-slate-600 transition-all hover:border-blue-200 hover:bg-blue-50 hover:text-[#2457B8]"
           :disabled="isLoading"
+          aria-label="Refresh products"
           @click="refreshProducts"
         >
           <RefreshCw
             class="size-4"
             :class="{ 'animate-spin': isLoading }"
           />
-          Refresh
+        </Button>
+
+        <Button
+          class="h-10 gap-2 rounded-xl bg-[#2457B8] px-4 shadow-sm shadow-blue-900/10 transition-all hover:bg-[#1D489B] hover:shadow-md"
+          @click="isCreateDialogOpen = true"
+        >
+          <Plus class="size-4" />
+          Add Product
         </Button>
       </div>
-    </div>
+    </section>
 
-    <!-- Create Product Dialog -->
+    <!-- Dialogs -->
     <ProductFormDialog
       v-model:open="isCreateDialogOpen"
       mode="create"
       @saved="handleProductCreated"
     />
 
-    <!-- Edit Product Dialog -->
     <ProductFormDialog
       v-model:open="isEditDialogOpen"
       mode="edit"
@@ -301,100 +328,134 @@ onMounted(() => {
       @saved="handleProductUpdated"
     />
 
-    <!-- Product Details Dialog -->
     <ProductDetailsDialog
       v-model:open="isDetailsDialogOpen"
       :product-id="selectedProductId"
     />
 
-    <!-- Product Summary -->
-    <Card class="border-blue-100 shadow-sm">
-      <CardContent class="flex items-center gap-4 p-5">
-        <div class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#2457B8]">
-          <Package class="size-6" />
+    <!-- Overview -->
+    <Card class="overflow-hidden rounded-2xl border-slate-200/80 bg-white shadow-sm">
+      <CardContent class="relative flex items-center justify-between gap-4 p-5 sm:p-6">
+        <div class="pointer-events-none absolute -right-10 -top-16 size-44 rounded-full bg-blue-50/80 blur-3xl" />
+
+        <div class="relative flex items-center gap-4">
+          <div class="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-[#F0F6FF] text-[#2457B8] ring-1 ring-blue-100/80">
+            <Package class="size-6" />
+          </div>
+
+          <div>
+            <p class="text-sm font-medium text-slate-500">
+              Total Products
+            </p>
+            <p class="mt-1 text-2xl font-bold tracking-tight text-[#172B67]">
+              {{ totalProducts.toLocaleString('en-US') }}
+            </p>
+          </div>
         </div>
 
-        <div>
-          <p class="text-sm text-slate-500">
-            Total Products
+        <div class="relative hidden text-right sm:block">
+          <p class="text-xs font-medium text-slate-400">
+            Current inventory catalog
           </p>
-
-          <p class="text-2xl font-bold text-[#172B67]">
-            {{ totalProducts.toLocaleString('en-US') }}
+          <p class="mt-1 text-sm font-semibold text-slate-600">
+            Product Management
           </p>
         </div>
       </CardContent>
     </Card>
 
     <!-- Search and Filters -->
-    <Card class="border-slate-200 shadow-sm">
-      <CardContent class="space-y-4 p-5">
+    <Card class="rounded-2xl border-slate-200/80 bg-white shadow-sm">
+      <CardContent class="space-y-4 p-4 sm:p-5">
         <form
           class="flex flex-col gap-3 sm:flex-row"
           @submit.prevent="handleSearch"
         >
-          <div class="relative flex-1">
-            <Search class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+          <div class="group relative flex-1">
+            <Search
+              class="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400 transition-colors group-focus-within:text-[#2457B8]"
+            />
 
             <Input
               v-model="searchQuery"
-              placeholder="Search by product name or SKU..."
+              placeholder="Search product name or SKU..."
               aria-label="Search products"
-              class="pl-9"
+              class="h-10 rounded-xl border-slate-200 bg-slate-50/70 pl-10 pr-10 transition-all placeholder:text-slate-400 focus-visible:border-blue-300 focus-visible:bg-white focus-visible:ring-2 focus-visible:ring-blue-100"
             />
+
+            <button
+              v-if="searchQuery"
+              type="button"
+              aria-label="Clear search"
+              class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 transition-colors hover:text-slate-700"
+              @click="searchQuery = ''"
+            >
+              <X class="size-4" />
+            </button>
           </div>
 
-          <Button type="submit" class="gap-2" :disabled="isLoading">
+          <Button
+            type="submit"
+            class="h-10 gap-2 rounded-xl px-5"
+            :disabled="isLoading"
+          >
             <Search class="size-4" />
             Search
           </Button>
         </form>
 
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="mr-1 text-sm font-medium text-slate-500">
-            Status:
-          </span>
+        <div class="flex flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="mr-1 text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Status
+            </span>
 
-          <Button
-            size="sm"
-            :variant="selectedStatus === 'all' ? 'default' : 'outline'"
-            @click="handleStatusChange('all')"
-          >
-            All Statuses
-          </Button>
+            <div class="inline-flex rounded-xl bg-slate-100/80 p-1">
+              <button
+                v-for="status in statusOptions"
+                :key="status.value"
+                type="button"
+                class="rounded-lg px-3 py-1.5 text-xs font-semibold transition-all duration-200"
+                :class="
+                  selectedStatus === status.value
+                    ? 'bg-white text-[#2457B8] shadow-sm ring-1 ring-slate-200/70'
+                    : 'text-slate-500 hover:text-slate-800'
+                "
+                :aria-pressed="selectedStatus === status.value"
+                @click="handleStatusChange(status.value)"
+              >
+                {{ status.label }}
+              </button>
+            </div>
+          </div>
 
-          <Button
-            size="sm"
-            :variant="selectedStatus === 'active' ? 'default' : 'outline'"
-            @click="handleStatusChange('active')"
+          <button
+            v-if="searchQuery || selectedStatus !== 'all'"
+            type="button"
+            class="flex w-fit items-center gap-1.5 text-xs font-semibold text-[#2457B8] transition-colors hover:text-[#172B67]"
+            @click="clearFilters"
           >
-            Active
-          </Button>
-
-          <Button
-            size="sm"
-            :variant="selectedStatus === 'inactive' ? 'default' : 'outline'"
-            @click="handleStatusChange('inactive')"
-          >
-            Inactive
-          </Button>
+            <X class="size-3.5" />
+            Clear filters
+          </button>
         </div>
       </CardContent>
     </Card>
 
-    <!-- Error State -->
-    <Alert v-if="errorMessage" variant="destructive">
+    <!-- Error -->
+    <Alert
+      v-if="errorMessage"
+      variant="destructive"
+      class="rounded-xl border-red-200 bg-red-50"
+    >
       <AlertCircle class="size-4" />
-
       <AlertTitle>Unable to Load Products</AlertTitle>
-
       <AlertDescription class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <span>{{ errorMessage }}</span>
-
         <Button
           size="sm"
           variant="outline"
-          class="shrink-0"
+          class="w-fit border-red-200 bg-white"
           @click="refreshProducts"
         >
           Try Again
@@ -402,46 +463,62 @@ onMounted(() => {
       </AlertDescription>
     </Alert>
 
-    <!-- Loading State -->
-    <div v-if="isLoading" class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+    <!-- Loading -->
+    <section
+      v-if="isLoading"
+      class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"
+    >
       <Card
         v-for="item in 6"
         :key="item"
-        class="animate-pulse border-slate-200"
+        class="overflow-hidden rounded-2xl border-slate-200/80"
       >
-        <CardContent class="space-y-4 p-5">
-          <div class="flex justify-between">
-            <div class="h-5 w-32 rounded bg-slate-200" />
-            <div class="h-5 w-16 rounded bg-slate-200" />
+        <CardContent class="space-y-5 p-5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-3">
+              <div class="size-11 animate-pulse rounded-xl bg-slate-100" />
+              <div class="space-y-2">
+                <div class="h-3.5 w-28 animate-pulse rounded bg-slate-100" />
+                <div class="h-3 w-20 animate-pulse rounded bg-slate-100" />
+              </div>
+            </div>
+            <div class="h-5 w-14 animate-pulse rounded-full bg-slate-100" />
           </div>
 
-          <div class="h-4 w-24 rounded bg-slate-100" />
-          <div class="h-8 w-36 rounded bg-slate-200" />
-          <div class="h-4 w-full rounded bg-slate-100" />
-          <div class="h-4 w-2/3 rounded bg-slate-100" />
+          <div class="grid grid-cols-2 gap-3">
+            <div class="h-16 animate-pulse rounded-xl bg-slate-50" />
+            <div class="h-16 animate-pulse rounded-xl bg-slate-50" />
+          </div>
+
+          <div class="h-14 animate-pulse rounded-xl bg-slate-50" />
+          <div class="h-9 animate-pulse rounded-lg bg-slate-100" />
         </CardContent>
       </Card>
-    </div>
+    </section>
 
-    <!-- Empty State -->
+    <!-- Empty -->
     <Card
       v-else-if="!errorMessage && products.length === 0"
-      class="border-dashed border-slate-300 shadow-none"
+      class="rounded-2xl border-dashed border-slate-300 bg-white shadow-none"
     >
       <CardContent class="flex flex-col items-center px-6 py-16 text-center">
-        <div class="mb-4 flex size-16 items-center justify-center rounded-2xl bg-blue-50 text-[#2457B8]">
+        <div class="mb-4 flex size-16 items-center justify-center rounded-2xl bg-[#F0F6FF] text-[#2457B8] ring-1 ring-blue-100">
           <Boxes class="size-8" />
         </div>
 
-        <h3 class="text-lg font-semibold text-[#172B67]">
+        <h3 class="text-lg font-bold text-[#172B67]">
           No Products Found
         </h3>
 
-        <p class="mt-2 max-w-sm text-sm text-slate-500">
-          No products match your search or selected filters.
+        <p class="mt-2 max-w-sm text-sm leading-relaxed text-slate-500">
+          No products match your search or selected filters. Try adjusting your filters.
         </p>
 
-        <Button class="mt-5" variant="outline" @click="clearFilters">
+        <Button
+          class="mt-5 rounded-xl"
+          variant="outline"
+          @click="clearFilters"
+        >
           Clear Filters
         </Button>
       </CardContent>
@@ -449,35 +526,42 @@ onMounted(() => {
 
     <!-- Product List -->
     <template v-else-if="!errorMessage">
-      <div class="flex items-center justify-between">
-        <h3 class="font-semibold text-[#172B67]">
-          Product List
-        </h3>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 class="text-base font-bold text-[#172B67]">
+            Product Catalog
+          </h3>
+          <p class="mt-1 text-xs text-slate-400">
+            Your registered products and inventory details.
+          </p>
+        </div>
 
-        <p class="text-sm text-slate-500">
-          {{ products.length }} products on this page
+        <p class="text-xs font-medium text-slate-500">
+          Showing {{ products.length }} of {{ totalProducts.toLocaleString('en-US') }} products
         </p>
       </div>
 
-      <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <Card
           v-for="product in products"
           :key="product.id"
-          class="border-slate-200 shadow-sm transition-shadow hover:shadow-md"
+          class="group relative overflow-hidden rounded-2xl border-slate-200/80 bg-white shadow-sm transition-all duration-300 hover:-translate-y-1 hover:border-blue-200 hover:shadow-[0_12px_32px_-16px_rgba(36,87,184,0.25)]"
         >
-          <CardHeader class="space-y-3 pb-3">
+          <!-- Subtle hover accent -->
+          <div class="absolute inset-x-0 top-0 h-0.5 origin-left scale-x-0 bg-gradient-to-r from-[#2457B8] to-[#16A6E0] transition-transform duration-300 group-hover:scale-x-100" />
+
+          <CardHeader class="space-y-3 pb-3 pt-5">
             <div class="flex items-start justify-between gap-3">
               <div class="flex min-w-0 items-center gap-3">
-                <div class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#2457B8]">
+                <div class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-500 ring-1 ring-slate-100 transition-all duration-300 group-hover:bg-[#F0F6FF] group-hover:text-[#2457B8] group-hover:ring-blue-100">
                   <Package class="size-5" />
                 </div>
 
                 <div class="min-w-0">
-                  <CardTitle class="truncate text-base text-[#172B67]">
+                  <CardTitle class="truncate text-[15px] font-bold text-[#172B67]">
                     {{ product.name }}
                   </CardTitle>
-
-                  <p class="mt-1 text-xs text-slate-500">
+                  <p class="mt-1 truncate text-xs text-slate-400">
                     SKU: {{ product.sku }}
                   </p>
                 </div>
@@ -485,144 +569,167 @@ onMounted(() => {
 
               <Badge
                 :variant="product.is_active ? 'default' : 'secondary'"
-                class="shrink-0"
+                class="shrink-0 rounded-md text-[10px] font-semibold"
               >
                 {{ product.is_active ? 'Active' : 'Inactive' }}
               </Badge>
             </div>
 
-            <div class="flex items-center gap-2 text-xs text-slate-500">
-              <Tag class="size-3.5" />
-              {{ product.category?.name || 'Uncategorized' }}
+            <div class="flex min-w-0 items-center gap-2 text-xs text-slate-500">
+              <Tag class="size-3.5 shrink-0 text-slate-400" />
+              <span class="truncate">
+                {{ product.category?.name || 'Uncategorized' }}
+              </span>
             </div>
           </CardHeader>
 
           <CardContent class="space-y-4">
             <!-- Pricing -->
-            <div class="grid grid-cols-2 gap-3">
-              <div class="rounded-lg bg-slate-50 p-3">
-                <p class="text-xs text-slate-500">
+            <div class="grid grid-cols-2 gap-2.5">
+              <div class="rounded-xl border border-blue-100/80 bg-[#F6F9FF] p-3 transition-colors group-hover:bg-[#F1F6FF]">
+                <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                   Selling Price
                 </p>
-
-                <p class="mt-1 font-semibold text-[#172B67]">
+                <p class="mt-1.5 break-words text-sm font-bold text-[#2457B8]">
                   {{ formatCurrency(product.selling_price) }}
                 </p>
               </div>
 
-              <div class="rounded-lg bg-slate-50 p-3">
-                <p class="text-xs text-slate-500">
+              <div class="rounded-xl border border-slate-100 bg-slate-50/80 p-3">
+                <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                   Cost Price
                 </p>
-
-                <p class="mt-1 font-semibold text-slate-700">
+                <p class="mt-1.5 break-words text-sm font-bold text-slate-700">
                   {{ formatCurrency(product.cost_price) }}
                 </p>
               </div>
             </div>
 
             <!-- Stock -->
-            <div class="flex items-center justify-between border-t border-slate-100 pt-3">
-              <div>
-                <p class="text-xs text-slate-500">
-                  Available Stock
-                </p>
+            <div class="rounded-xl border border-slate-100 p-3.5">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <p class="text-xs font-medium text-slate-400">
+                    Available Stock
+                  </p>
+                  <p class="mt-1 text-lg font-bold tracking-tight text-[#172B67]">
+                    {{ product.stock.toLocaleString('en-US') }}
+                    <span class="text-xs font-medium text-slate-400">
+                      {{ product.unit }}
+                    </span>
+                  </p>
+                </div>
 
-                <p class="mt-1 font-semibold text-[#172B67]">
-                  {{ product.stock.toLocaleString('en-US') }}
-
-                  <span class="text-xs font-normal text-slate-500">
-                    {{ product.unit }}
-                  </span>
-                </p>
+                <Badge
+                  variant="outline"
+                  class="gap-1.5 rounded-lg px-2 py-1 text-[10px] font-semibold"
+                  :class="getStockStatus(product).class"
+                >
+                  <span
+                    class="size-1.5 rounded-full"
+                    :class="getStockStatus(product).dot"
+                  />
+                  {{ getStockStatus(product).label }}
+                </Badge>
               </div>
 
-              <Badge
-                variant="outline"
-                :class="getStockStatus(product).class"
-              >
-                {{ getStockStatus(product).label }}
-              </Badge>
+              <div class="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-[11px]">
+                <span class="text-slate-400">Minimum stock</span>
+                <span class="font-semibold text-slate-600">
+                  {{ product.minimum_stock.toLocaleString('en-US') }}
+                  {{ product.unit }}
+                </span>
+              </div>
             </div>
 
-            <p class="text-xs text-slate-400">
-              Minimum stock:
-              {{ product.minimum_stock.toLocaleString('en-US') }}
-              {{ product.unit }}
-            </p>
-
-            <!-- Product Actions -->
-            <div class="grid grid-cols-3 gap-2 border-t border-slate-100 pt-3">
+            <!-- Actions -->
+            <div class="grid grid-cols-[1fr_1fr_auto] gap-2 border-t border-slate-100 pt-3">
               <Button
                 variant="outline"
                 size="sm"
-                class="gap-1.5"
+                class="h-9 gap-1.5 rounded-lg border-slate-200 text-xs font-semibold text-slate-600 transition-all hover:border-blue-200 hover:bg-blue-50 hover:text-[#2457B8]"
                 @click="openProductDetails(product.id)"
               >
-                <Eye class="size-4" />
+                <Eye class="size-3.5" />
                 Details
               </Button>
 
               <Button
                 variant="outline"
                 size="sm"
-                class="gap-1.5"
+                class="h-9 gap-1.5 rounded-lg border-slate-200 text-xs font-semibold text-slate-600 transition-all hover:border-blue-200 hover:bg-blue-50 hover:text-[#2457B8]"
                 @click="openEditDialog(product)"
               >
-                <Pencil class="size-4" />
+                <Pencil class="size-3.5" />
                 Edit
               </Button>
 
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
-                class="gap-1.5 border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+                size="icon"
+                class="size-9 rounded-lg border-slate-200 text-slate-400 transition-all hover:border-red-200 hover:bg-red-50 hover:text-red-600"
                 :disabled="isDeleting"
+                :aria-label="`Delete ${product.name}`"
                 :aria-busy="isDeleting && pendingDeleteId === product.id"
                 @click="openDeleteDialog(product)"
               >
-                <LoaderCircle v-if="isDeleting && pendingDeleteId === product.id" class="size-4 animate-spin motion-reduce:animate-none" />
+                <LoaderCircle
+                  v-if="isDeleting && pendingDeleteId === product.id"
+                  class="size-4 animate-spin motion-reduce:animate-none"
+                />
                 <Trash2 v-else class="size-4" />
-                {{ isDeleting && pendingDeleteId === product.id ? 'Deleting…' : 'Delete' }}
               </Button>
             </div>
           </CardContent>
         </Card>
-      </div>
+      </section>
 
       <!-- Pagination -->
-      <div class="flex flex-col gap-3 border-t border-slate-200 pt-5 sm:flex-row sm:items-center sm:justify-between">
-        <p class="text-sm text-slate-500">
-          Page {{ currentPage }} of {{ lastPage }}
-
-          <span class="mx-1">·</span>
-
-          {{ totalProducts.toLocaleString('en-US') }} total products
+      <section
+        v-if="lastPage > 1"
+        class="flex flex-col gap-4 border-t border-slate-200 pt-5 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <p class="text-xs text-slate-500">
+          Showing
+          <span class="font-semibold text-slate-700">
+            {{ paginationStart }}–{{ paginationEnd }}
+          </span>
+          of
+          <span class="font-semibold text-slate-700">
+            {{ totalProducts.toLocaleString('en-US') }}
+          </span>
+          products
         </p>
 
         <div class="flex items-center gap-2">
           <Button
             variant="outline"
             size="sm"
+            class="h-9 gap-1 rounded-lg border-slate-200"
             :disabled="currentPage <= 1 || isLoading"
             @click="handlePageChange(currentPage - 1)"
           >
-            <ChevronLeft class="mr-1 size-4" />
+            <ChevronLeft class="size-4" />
             Previous
           </Button>
+
+          <span class="min-w-20 text-center text-xs font-semibold text-slate-600">
+            {{ currentPage }} / {{ lastPage }}
+          </span>
 
           <Button
             variant="outline"
             size="sm"
+            class="h-9 gap-1 rounded-lg border-slate-200"
             :disabled="currentPage >= lastPage || isLoading"
             @click="handlePageChange(currentPage + 1)"
           >
             Next
-            <ChevronRight class="ml-1 size-4" />
+            <ChevronRight class="size-4" />
           </Button>
         </div>
-      </div>
+      </section>
     </template>
   </div>
 </template>

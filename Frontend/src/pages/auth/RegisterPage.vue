@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import {
   ArrowLeft,
@@ -7,25 +7,16 @@ import {
   Eye,
   EyeOff,
   LoaderCircle,
-  LockKeyhole,
-  Mail,
-  UserRound,
   Sparkles,
   CheckCircle2,
 } from "lucide-vue-next";
 import axios from "axios";
+import gsap from "gsap";
 
 import { useAuthStore } from "@/stores/auth";
 import { useNotification } from "@/composables/useNotification";
 
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -33,6 +24,9 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 const authStore = useAuthStore();
 const notify = useNotification();
 const router = useRouter();
+
+const pageRef = ref<HTMLElement | null>(null);
+let animationContext: gsap.Context | null = null;
 
 const name = ref("");
 const email = ref("");
@@ -50,6 +44,83 @@ const passwordsMatch = computed(
     !passwordConfirmation.value ||
     password.value === passwordConfirmation.value,
 );
+
+onMounted(() => {
+  if (!pageRef.value) return;
+
+  animationContext = gsap.context(() => {
+    const media = gsap.matchMedia();
+
+    media.add("(prefers-reduced-motion: no-preference)", () => {
+      const timeline = gsap.timeline({
+        defaults: {
+          ease: "power3.out",
+        },
+      });
+
+      timeline
+        .fromTo(
+          '[data-gsap="form-panel"]',
+          { autoAlpha: 0, y: 18 },
+          { autoAlpha: 1, y: 0, duration: 0.7 },
+        )
+        .fromTo(
+          '[data-gsap="form-header"]',
+          { autoAlpha: 0, y: 12 },
+          { autoAlpha: 1, y: 0, duration: 0.55 },
+          "-=0.38",
+        )
+        .fromTo(
+          '[data-gsap="form-content"]',
+          { autoAlpha: 0, y: 14 },
+          { autoAlpha: 1, y: 0, duration: 0.6 },
+          "-=0.3",
+        )
+        .fromTo(
+          '[data-gsap="visual-panel"]',
+          { autoAlpha: 0 },
+          { autoAlpha: 1, duration: 0.8 },
+          "-=0.55",
+        )
+        .fromTo(
+          '[data-gsap="visual-image"]',
+          { scale: 1.045 },
+          { scale: 1, duration: 1.4, ease: "power2.out" },
+          "<",
+        )
+        .fromTo(
+          '[data-gsap="visual-badge"]',
+          { autoAlpha: 0, y: -10 },
+          { autoAlpha: 1, y: 0, duration: 0.5 },
+          "-=0.75",
+        )
+        .fromTo(
+          '[data-gsap="visual-copy"]',
+          { autoAlpha: 0, y: 20 },
+          { autoAlpha: 1, y: 0, duration: 0.65 },
+          "-=0.35",
+        )
+        .fromTo(
+          '[data-gsap="visual-card"]',
+          { autoAlpha: 0, y: 12 },
+          {
+            autoAlpha: 1,
+            y: 0,
+            duration: 0.5,
+            stagger: 0.12,
+          },
+          "-=0.3",
+        );
+
+      return () => timeline.kill();
+    });
+  }, pageRef.value);
+});
+
+onBeforeUnmount(() => {
+  animationContext?.revert();
+  animationContext = null;
+});
 
 function getErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
@@ -149,313 +220,240 @@ async function handleSubmit() {
 </script>
 
 <template>
-  <main class="grid min-h-screen bg-background lg:grid-cols-2">
-    <!-- Brand Panel -->
+  <main
+    ref="pageRef"
+    class="grid min-h-svh w-full grid-cols-1 overflow-x-hidden bg-white text-brand-navy lg:grid-cols-[0.9fr_1.1fr]"
+  >
+    <!-- Form panel -->
     <section
-      class="relative hidden overflow-hidden bg-brand-navy px-12 py-12 lg:flex lg:flex-col lg:justify-between xl:px-20"
+      data-gsap="form-panel"
+      class="relative z-10 flex min-h-svh min-w-0 flex-col px-6 py-7 sm:px-10 sm:py-9 lg:px-[clamp(44px,6.2vw,88px)] xl:px-[clamp(64px,7.2vw,112px)]"
     >
       <div
-        class="pointer-events-none absolute -right-40 top-20 size-120 rounded-full bg-brand-cyan/20 blur-3xl"
-      />
-      <div
-        class="pointer-events-none absolute -bottom-48 -left-40 size-120 rounded-full bg-brand-blue/30 blur-3xl"
-      />
-
-      <RouterLink to="/" class="relative inline-flex w-fit">
-        <span class="text-3xl font-extrabold tracking-tight text-white">
-          SENVARA
-        </span>
-      </RouterLink>
-
-      <div class="relative max-w-xl py-16">
-        <div
-          class="mb-7 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-sm font-medium text-cyan-100"
-        >
-          <Sparkles class="size-4 text-brand-cyan" />
-          Start Your Journey
-        </div>
-
-        <h1
-          class="text-4xl font-extrabold leading-tight tracking-tight text-white xl:text-5xl"
-        >
-          Build a Smarter Way to
-          <span class="text-brand-cyan">Run Your Business.</span>
-        </h1>
-
-        <p class="mt-6 max-w-lg text-base leading-8 text-blue-100/75">
-          Create your SENVARA account and bring your business operations,
-          insights, and AI assistance together.
-        </p>
-
-        <div class="mt-12 space-y-5">
-          <div class="flex items-center gap-4">
-            <div
-              class="flex size-10 items-center justify-center rounded-xl bg-white/10 text-brand-cyan"
-            >
-              <CheckCircle2 class="size-5" />
-            </div>
-            <p class="text-sm font-medium text-blue-100/90">
-              Organize your daily business activities.
-            </p>
-          </div>
-
-          <div class="flex items-center gap-4">
-            <div
-              class="flex size-10 items-center justify-center rounded-xl bg-white/10 text-brand-cyan"
-            >
-              <Sparkles class="size-5" />
-            </div>
-            <p class="text-sm font-medium text-blue-100/90">
-              Discover insights with AI assistance.
-            </p>
-          </div>
-        </div>
-      </div>
-
-      <p class="relative text-xs text-blue-100/50">
-        © {{ new Date().getFullYear() }} SENVARA. All rights reserved.
-      </p>
-    </section>
-
-    <!-- Register Form -->
-    <section
-      class="flex min-h-screen items-center justify-center px-6 py-12 sm:px-10"
-    >
-      <div class="w-full max-w-md">
+        data-gsap="form-header"
+        class="flex w-full items-center justify-between gap-4"
+      >
         <RouterLink
           to="/"
-          class="inline-flex items-center gap-2 text-sm font-medium text-slate-500 transition-colors hover:text-brand-blue"
+          class="group inline-flex items-center gap-2 rounded-full border border-brand-blue/15 bg-white/65 px-4 py-2.5 text-[13px] font-medium text-brand-navy shadow-[0_4px_18px_rgba(25,70,140,0.08)] backdrop-blur-2xl transition-all duration-200 hover:border-brand-blue/30 hover:bg-brand-ice/75 hover:shadow-[0_6px_22px_rgba(25,70,140,0.12)]"
         >
-          <ArrowLeft class="size-4" />
-          Back to Home
+          <span class="flex size-6 items-center justify-center rounded-full bg-brand-blue/10 text-brand-blue transition-colors group-hover:bg-brand-blue group-hover:text-white">
+            <ArrowLeft class="size-4" />
+          </span>
+          <span>Back to home</span>
         </RouterLink>
 
-        <!-- Mobile Brand -->
-        <RouterLink to="/" class="mb-8 inline-flex lg:hidden">
-          <span class="text-2xl font-extrabold tracking-tight text-brand-navy">
+        <RouterLink to="/" class="inline-flex w-fit shrink-0 items-center gap-2.5">
+          <span class="flex size-8 items-center justify-center rounded-[8px] bg-brand-blue text-white">
+            <Sparkles class="size-4.5" />
+          </span>
+          <span class="text-[15px] font-semibold tracking-[-0.03em] text-brand-navy">
             SENVARA
           </span>
         </RouterLink>
+      </div>
 
-        <div class="mb-7">
-          <p class="text-sm font-semibold text-brand-blue">GET STARTED</p>
-
-          <h2
-            class="mt-3 text-3xl font-extrabold tracking-tight text-brand-navy"
-          >
-            Create your account
-          </h2>
-
-          <p class="mt-3 text-sm leading-6 text-slate-500">
-            Set up your account to start managing your business with SENVARA.
+      <div
+        data-gsap="form-content"
+        class="my-auto w-full max-w-110 py-7 lg:py-4"
+      >
+        <div class="mb-5">
+          <p class="mb-2.5 text-[12px] font-semibold uppercase tracking-[0.18em] text-slate-500">
+            Get started
+          </p>
+          <h1 class="text-[32px] font-semibold leading-[1.16] tracking-tighter text-brand-navy sm:text-[35px]">
+            Create your SENVARA account.
+          </h1>
+          <p class="mt-2.5 text-[14px] leading-normal text-slate-500">
+            A better way to bring your business into focus.
           </p>
         </div>
 
-        <Card class="border-slate-200 bg-white shadow-sm">
-          <CardHeader class="space-y-1 pb-5">
-            <CardTitle class="text-lg text-brand-navy">
-              Create Account
-            </CardTitle>
+        <Alert
+          v-if="feedback"
+          :class="
+            feedbackType === 'success'
+              ? 'mb-3 border-brand-blue/20 bg-brand-ice text-brand-blue'
+              : 'mb-3 border-red-200 bg-red-50 text-red-700'
+          "
+          :role="feedbackType === 'error' ? 'alert' : 'status'"
+        >
+          <AlertDescription class="text-[13px]">
+            {{ feedback }}
+          </AlertDescription>
+        </Alert>
 
-            <CardDescription>
-              Enter your details to get started.
-            </CardDescription>
-          </CardHeader>
+        <form class="space-y-3.5" @submit.prevent="handleSubmit">
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div class="space-y-1.5">
+              <Label for="name" class="text-[13px] font-medium text-slate-700">
+                Full name
+              </Label>
+              <Input
+                id="name"
+                v-model.trim="name"
+                type="text"
+                placeholder="Your full name"
+                autocomplete="name"
+                required
+                class="h-11.75 rounded-[8px] border-slate-200 px-3 text-[14px] shadow-none placeholder:text-slate-400 focus-visible:border-brand-blue focus-visible:ring-2 focus-visible:ring-brand-blue/10"
+              />
+            </div>
 
-          <CardContent>
-            <form class="space-y-5" @submit.prevent="handleSubmit">
-              <!-- Full Name -->
-              <div class="space-y-2">
-                <Label for="name" class="text-sm font-semibold text-slate-700">
-                  Full Name
-                </Label>
+            <div class="space-y-1.5">
+              <Label for="email" class="text-[13px] font-medium text-slate-700">
+                Email address
+              </Label>
+              <Input
+                id="email"
+                v-model.trim="email"
+                type="email"
+                placeholder="name@company.com"
+                autocomplete="email"
+                required
+                class="h-11.75 rounded-[8px] border-slate-200 px-3 text-[14px] shadow-none placeholder:text-slate-400 focus-visible:border-brand-blue focus-visible:ring-2 focus-visible:ring-brand-blue/10"
+              />
+            </div>
+          </div>
 
-                <div class="relative">
-                  <UserRound
-                    class="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400"
-                  />
-
-                  <Input
-                    id="name"
-                    v-model.trim="name"
-                    type="text"
-                    placeholder="Enter your full name"
-                    autocomplete="name"
-                    required
-                    class="h-12 pl-10"
-                  />
-                </div>
-              </div>
-
-              <!-- Email -->
-              <div class="space-y-2">
-                <Label for="email" class="text-sm font-semibold text-slate-700">
-                  Email Address
-                </Label>
-
-                <div class="relative">
-                  <Mail
-                    class="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400"
-                  />
-
-                  <Input
-                    id="email"
-                    v-model.trim="email"
-                    type="email"
-                    placeholder="you@example.com"
-                    autocomplete="email"
-                    required
-                    class="h-12 pl-10"
-                  />
-                </div>
-              </div>
-
-              <!-- Password -->
-              <div class="space-y-2">
-                <Label
-                  for="password"
-                  class="text-sm font-semibold text-slate-700"
-                >
-                  Password
-                </Label>
-
-                <div class="relative">
-                  <LockKeyhole
-                    class="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400"
-                  />
-
-                  <Input
-                    id="password"
-                    v-model="password"
-                    :type="showPassword ? 'text' : 'password'"
-                    placeholder="Create a password"
-                    autocomplete="new-password"
-                    minlength="8"
-                    required
-                    class="h-12 pl-10 pr-12"
-                  />
-
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    :aria-label="
-                      showPassword ? 'Hide password' : 'Show password'
-                    "
-                    class="absolute right-1 top-1/2 size-9 -translate-y-1/2 text-slate-400 hover:text-brand-blue"
-                    @click="showPassword = !showPassword"
-                  >
-                    <EyeOff v-if="showPassword" class="size-4" />
-                    <Eye v-else class="size-4" />
-                  </Button>
-                </div>
-
-                <p class="text-xs text-slate-400">Use at least 8 characters.</p>
-              </div>
-
-              <!-- Confirm Password -->
-              <div class="space-y-2">
-                <Label
-                  for="password-confirmation"
-                  class="text-sm font-semibold text-slate-700"
-                >
-                  Confirm Password
-                </Label>
-
-                <div class="relative">
-                  <LockKeyhole
-                    class="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400"
-                  />
-
-                  <Input
-                    id="password-confirmation"
-                    v-model="passwordConfirmation"
-                    :type="showPasswordConfirmation ? 'text' : 'password'"
-                    placeholder="Re-enter your password"
-                    autocomplete="new-password"
-                    required
-                    :aria-invalid="!passwordsMatch"
-                    class="h-12 pl-10 pr-12"
-                  />
-
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    :aria-label="
-                      showPasswordConfirmation
-                        ? 'Hide password'
-                        : 'Show password'
-                    "
-                    class="absolute right-1 top-1/2 size-9 -translate-y-1/2 text-slate-400 hover:text-brand-blue"
-                    @click="
-                      showPasswordConfirmation = !showPasswordConfirmation
-                    "
-                  >
-                    <EyeOff v-if="showPasswordConfirmation" class="size-4" />
-                    <Eye v-else class="size-4" />
-                  </Button>
-                </div>
-
-                <p
-                  v-if="!passwordsMatch"
-                  class="text-xs font-medium text-destructive"
-                >
-                  Passwords do not match.
-                </p>
-              </div>
-
-              <!-- Feedback -->
-              <Alert
-                v-if="feedback"
-                :class="
-                  feedbackType === 'success'
-                    ? 'border-brand-blue/20 bg-brand-ice text-brand-blue'
-                    : 'border-destructive/30 bg-destructive/5 text-destructive'
-                "
-                :role="feedbackType === 'error' ? 'alert' : 'status'"
-              >
-                <AlertDescription>
-                  {{ feedback }}
-                </AlertDescription>
-              </Alert>
-
-              <!-- Submit -->
+          <div class="space-y-1.5">
+            <Label for="password" class="text-[13px] font-medium text-slate-700">
+              Password
+            </Label>
+            <div class="relative">
+              <Input
+                id="password"
+                v-model="password"
+                :type="showPassword ? 'text' : 'password'"
+                placeholder="Create a password"
+                autocomplete="new-password"
+                minlength="8"
+                required
+                class="h-11.75 rounded-[8px] border-slate-200 px-3 pr-11 text-[14px] shadow-none placeholder:text-slate-400 focus-visible:border-brand-blue focus-visible:ring-2 focus-visible:ring-brand-blue/10"
+              />
               <Button
-                type="submit"
-                :disabled="authStore.isLoading"
-                :aria-busy="authStore.isLoading"
-                class="h-12 w-full gap-2 bg-brand-blue font-semibold text-white shadow-sm transition-all hover:bg-brand-navy"
+                type="button"
+                variant="ghost"
+                size="icon"
+                :aria-label="showPassword ? 'Hide password' : 'Show password'"
+                class="absolute right-1 top-1/2 size-9 -translate-y-1/2 text-slate-400 hover:bg-brand-ice hover:text-brand-blue"
+                @click="showPassword = !showPassword"
               >
-                <LoaderCircle
-                  v-if="authStore.isLoading"
-                  class="size-4 animate-spin motion-reduce:animate-none"
-                  aria-hidden="true"
-                />
-                <ArrowRight v-else class="size-4" aria-hidden="true" />
-
-                <span>
-                  {{
-                    authStore.isLoading ? "Creating account…" : "Create Account"
-                  }}
-                </span>
+                <EyeOff v-if="showPassword" class="size-4" />
+                <Eye v-else class="size-4" />
               </Button>
-            </form>
+            </div>
+            <p class="text-[12px] text-slate-500">Use at least 8 characters.</p>
+          </div>
 
-            <div class="my-6 border-t border-slate-100" />
-
-            <p class="text-center text-sm text-slate-500">
-              Already have an account?
-              <RouterLink
-                to="/login"
-                class="font-semibold text-brand-blue transition-colors hover:text-brand-navy"
+          <div class="space-y-1.5">
+            <Label for="password-confirmation" class="text-[13px] font-medium text-slate-700">
+              Confirm password
+            </Label>
+            <div class="relative">
+              <Input
+                id="password-confirmation"
+                v-model="passwordConfirmation"
+                :type="showPasswordConfirmation ? 'text' : 'password'"
+                placeholder="Enter your password again"
+                autocomplete="new-password"
+                required
+                :aria-invalid="!passwordsMatch"
+                class="h-11.75 rounded-[8px] border-slate-200 px-3 pr-11 text-[14px] shadow-none placeholder:text-slate-400 focus-visible:border-brand-blue focus-visible:ring-2 focus-visible:ring-brand-blue/10"
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                :aria-label="showPasswordConfirmation ? 'Hide password' : 'Show password'"
+                class="absolute right-1 top-1/2 size-9 -translate-y-1/2 text-slate-400 hover:bg-brand-ice hover:text-brand-blue"
+                @click="showPasswordConfirmation = !showPasswordConfirmation"
               >
-                Sign In
-              </RouterLink>
+                <EyeOff v-if="showPasswordConfirmation" class="size-4" />
+                <Eye v-else class="size-4" />
+              </Button>
+            </div>
+            <p v-if="!passwordsMatch" class="text-[12px] font-medium text-destructive">
+              Passwords do not match.
             </p>
-          </CardContent>
-        </Card>
+          </div>
+
+          <Button
+            type="submit"
+            :disabled="authStore.isLoading"
+            :aria-busy="authStore.isLoading"
+            class="mt-1 h-11.75 w-full rounded-[8px] bg-brand-blue text-[14px] font-semibold text-white shadow-none transition-colors hover:bg-brand-navy"
+          >
+            <LoaderCircle
+              v-if="authStore.isLoading"
+              class="mr-2 size-4 animate-spin motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+            {{ authStore.isLoading ? "Creating account…" : "Create account" }}
+            <ArrowRight v-if="!authStore.isLoading" class="ml-2 size-4" />
+          </Button>
+        </form>
+
+        <div class="mt-5 border-t border-slate-100 pt-4 text-center">
+          <p class="text-[13px] text-slate-500">
+            Already have an account?
+            <RouterLink
+              to="/login"
+              class="ml-1 font-semibold text-brand-blue underline decoration-brand-blue/30 underline-offset-4 transition-colors hover:text-slate-500"
+            >
+              Sign in
+            </RouterLink>
+          </p>
+        </div>
       </div>
     </section>
+
+    <!-- Editorial image panel -->
+    <aside
+      data-gsap="visual-panel"
+      class="relative hidden min-h-svh min-w-0 overflow-hidden lg:block"
+    >
+      <div class="absolute inset-0 overflow-hidden rounded-l-[30px] bg-[#d9ddd7]">
+        <img
+          data-gsap="visual-image"
+          src="https://images.unsplash.com/photo-1497366754035-f200968a6e72?auto=format&fit=crop&w=1800&q=88"
+          alt="A bright and contemporary business workspace"
+          class="absolute inset-0 size-full object-cover object-center"
+        />
+        <div class="absolute inset-0 bg-linear-to-b from-brand-navy/5 via-brand-navy/10 to-brand-navy/75" />
+
+        <div
+          data-gsap="visual-badge"
+          class="absolute left-8 top-8 rounded-full border border-white/30 bg-brand-navy/20 px-4 py-2.5 text-[12px] font-semibold tracking-wide text-white shadow-lg backdrop-blur-xl"
+        >
+          YOUR BUSINESS, IN ONE PLACE
+        </div>
+
+        <div
+          data-gsap="visual-copy"
+          class="absolute inset-x-8 bottom-9 xl:inset-x-14 xl:bottom-12"
+        >
+          <p class="max-w-142.5 font-serif text-[clamp(27px,3vw,43px)] italic leading-[1.12] tracking-[-0.035em] text-white drop-shadow-sm">
+            Start with a clear view. Build something meaningful.
+          </p>
+          <div class="mt-7 flex flex-wrap gap-3">
+            <div
+              data-gsap="visual-card"
+              class="flex items-center gap-2 rounded-lg border border-white/20 bg-brand-navy/25 px-3.5 py-3 text-[12px] leading-[1.35] text-white shadow-lg backdrop-blur-xl"
+            >
+              <CheckCircle2 class="size-4" />
+              <span>Simple tools.<br />Better workflows.</span>
+            </div>
+            <div
+              data-gsap="visual-card"
+              class="flex items-center gap-2 rounded-lg border border-white/20 bg-brand-navy/25 px-3.5 py-3 text-[12px] leading-[1.35] text-white shadow-lg backdrop-blur-xl"
+            >
+              <Sparkles class="size-4" />
+              <span>More insight.<br />More possibilities.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
   </main>
 </template>

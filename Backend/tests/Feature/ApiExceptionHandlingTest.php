@@ -149,6 +149,23 @@ class ApiExceptionHandlingTest extends TestCase
         $this->assertStringNotContainsString('RuntimeException', $content);
     }
 
+    public function test_api_blacklisted_jwt_returns_json_401(): void
+    {
+        $user = User::factory()->create();
+        $token = JWTAuth::fromUser($user);
+
+        JWTAuth::setToken($token)->invalidate();
+
+        $response = $this->withToken($token)
+            ->get('/api/auth/profile');
+
+        $response->assertUnauthorized()
+            ->assertExactJson([
+                'status' => 'error',
+                'message' => 'Unauthenticated.',
+            ]);
+    }
+
     public function test_web_routes_keep_default_html_behavior(): void
     {
         $homeResponse = $this->get('/');

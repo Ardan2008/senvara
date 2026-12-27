@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from "vue";
 import axios from "axios";
 import {
   AlertCircle,
+  CheckCircle2,
   Eye,
   FolderOpen,
   LoaderCircle,
@@ -12,6 +13,7 @@ import {
   Search,
   Tag,
   Trash2,
+  XCircle,
 } from "lucide-vue-next";
 
 import {
@@ -47,6 +49,7 @@ type StatusFilter = "all" | "active" | "inactive";
 const categories = ref<Category[]>([]);
 const { confirm } = useConfirm();
 const notify = useNotification();
+
 const searchQuery = ref("");
 const selectedStatus = ref<StatusFilter>("all");
 
@@ -106,19 +109,25 @@ function getErrorMessage(error: unknown): string {
 
 async function fetchCategories(): Promise<void> {
   const requestVersion = ++fetchVersion;
+
   isLoading.value = true;
   errorMessage.value = "";
 
   try {
     const result = await getCategories();
+
     if (requestVersion !== fetchVersion) return;
+
     categories.value = result;
   } catch (error) {
     if (requestVersion !== fetchVersion) return;
+
     errorMessage.value = getErrorMessage(error);
     categories.value = [];
   } finally {
-    if (requestVersion === fetchVersion) isLoading.value = false;
+    if (requestVersion === fetchVersion) {
+      isLoading.value = false;
+    }
   }
 }
 
@@ -151,10 +160,12 @@ async function openDeleteDialog(category: Category): Promise<void> {
   if (pendingDeleteId.value !== null || isDeleting.value) return;
 
   pendingDeleteId.value = category.id;
+
   try {
     const confirmed = await confirm({
       title: "Delete this category?",
-      description: "This action cannot be undone. If products are still assigned to this category, the server may reject deletion.",
+      description:
+        "This action cannot be undone. If products are still assigned to this category, the server may reject deletion.",
       confirmLabel: "Delete category",
       cancelLabel: "Cancel",
       variant: "destructive",
@@ -167,19 +178,32 @@ async function openDeleteDialog(category: Category): Promise<void> {
     if (!confirmed) return;
 
     isDeleting.value = true;
+
     await deleteCategory(category.id);
 
     notify.success("Category deleted successfully.");
+
     await fetchCategories();
   } catch (error) {
-    if (axios.isAxiosError(error) && error.response?.status === 401) return;
+    if (axios.isAxiosError(error) && error.response?.status === 401) {
+      return;
+    }
 
     if (axios.isAxiosError(error) && error.response?.status === 404) {
-      notify.error("This category could not be found. Refresh the category list and try again.");
-    } else if (axios.isAxiosError(error) && (error.response?.status === 409 || error.response?.status === 422)) {
-      notify.error("This category may still be assigned to products. Move those products to another category and try again.");
+      notify.error(
+        "This category could not be found. Refresh the category list and try again.",
+      );
+    } else if (
+      axios.isAxiosError(error) &&
+      (error.response?.status === 409 || error.response?.status === 422)
+    ) {
+      notify.error(
+        "This category may still be assigned to products. Move those products to another category and try again.",
+      );
     } else {
-      notify.error("Unable to delete the category. Please try again.");
+      notify.error(
+        "Unable to delete the category. Please try again.",
+      );
     }
   } finally {
     isDeleting.value = false;
@@ -206,29 +230,43 @@ onMounted(() => {
 
 <template>
   <div class="space-y-6">
-    <!-- Page Introduction -->
+
+    <!-- Page Header -->
     <div
       class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center"
     >
       <div>
-        <h2 class="text-2xl font-bold tracking-tight text-[#172B67]">
-          Categories
-        </h2>
+        <div class="flex items-center gap-2">
+          <h2 class="text-2xl font-bold tracking-tight text-[#172B67]">
+            Categories
+          </h2>
+
+          <Badge
+            variant="secondary"
+            class="border border-blue-100 bg-blue-50 text-[#2457B8]"
+          >
+            {{ totalCategories.toLocaleString("en-US") }}
+          </Badge>
+        </div>
 
         <p class="mt-1 text-sm text-slate-500">
-          Organize your products into categories.
+          Organize and manage your product categories.
         </p>
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
-        <Button class="gap-2" @click="isCreateDialogOpen = true">
+        <Button
+          class="gap-2 shadow-sm"
+          @click="isCreateDialogOpen = true"
+        >
           <Plus class="size-4" />
           Add Category
         </Button>
 
         <Button
+          type="button"
           variant="outline"
-          class="gap-2"
+          class="gap-2 border-slate-200 bg-white"
           :disabled="isLoading"
           @click="fetchCategories"
         >
@@ -241,14 +279,13 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- Create Category Dialog -->
+    <!-- Dialogs -->
     <CategoryFormDialog
       v-model:open="isCreateDialogOpen"
       mode="create"
       @saved="handleCategoryCreated"
     />
 
-    <!-- Edit Category Dialog -->
     <CategoryFormDialog
       v-model:open="isEditDialogOpen"
       mode="edit"
@@ -256,15 +293,18 @@ onMounted(() => {
       @saved="handleCategoryUpdated"
     />
 
-    <!-- Category Details Dialog -->
     <CategoryDetailsDialog
       v-model:open="isDetailsDialogOpen"
       :category-id="selectedCategoryId"
     />
 
-    <!-- Summary -->
+    <!-- Statistics -->
     <div class="grid gap-4 sm:grid-cols-3">
-      <Card class="border-blue-100 shadow-sm">
+
+      <!-- Total -->
+      <Card
+        class="border-slate-200 shadow-sm transition-shadow hover:shadow-md"
+      >
         <CardContent class="flex items-center gap-4 p-5">
           <div
             class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#2457B8]"
@@ -272,93 +312,145 @@ onMounted(() => {
             <FolderOpen class="size-5" />
           </div>
 
-          <div>
-            <p class="text-sm text-slate-500">Total Categories</p>
-            <p class="text-2xl font-bold text-[#172B67]">
+          <div class="min-w-0">
+            <p class="text-sm font-medium text-slate-500">
+              Total Categories
+            </p>
+
+            <p class="mt-1 text-2xl font-bold tracking-tight text-[#172B67]">
               {{ totalCategories.toLocaleString("en-US") }}
             </p>
           </div>
         </CardContent>
       </Card>
 
-      <Card class="border-green-100 shadow-sm">
+      <!-- Active -->
+      <Card
+        class="border-slate-200 shadow-sm transition-shadow hover:shadow-md"
+      >
         <CardContent class="flex items-center gap-4 p-5">
           <div
-            class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-green-50 text-green-600"
+            class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600"
           >
-            <Tag class="size-5" />
+            <CheckCircle2 class="size-5" />
           </div>
 
-          <div>
-            <p class="text-sm text-slate-500">Active Categories</p>
-            <p class="text-2xl font-bold text-[#172B67]">
+          <div class="min-w-0">
+            <p class="text-sm font-medium text-slate-500">
+              Active Categories
+            </p>
+
+            <p class="mt-1 text-2xl font-bold tracking-tight text-[#172B67]">
               {{ activeCategories.toLocaleString("en-US") }}
             </p>
           </div>
         </CardContent>
       </Card>
 
-      <Card class="border-slate-200 shadow-sm">
+      <!-- Inactive -->
+      <Card
+        class="border-slate-200 shadow-sm transition-shadow hover:shadow-md"
+      >
         <CardContent class="flex items-center gap-4 p-5">
           <div
-            class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600"
+            class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500"
           >
-            <FolderOpen class="size-5" />
+            <XCircle class="size-5" />
           </div>
 
-          <div>
-            <p class="text-sm text-slate-500">Inactive Categories</p>
-            <p class="text-2xl font-bold text-[#172B67]">
+          <div class="min-w-0">
+            <p class="text-sm font-medium text-slate-500">
+              Inactive Categories
+            </p>
+
+            <p class="mt-1 text-2xl font-bold tracking-tight text-[#172B67]">
               {{ inactiveCategories.toLocaleString("en-US") }}
             </p>
           </div>
         </CardContent>
       </Card>
+
     </div>
 
     <!-- Search and Filters -->
     <Card class="border-slate-200 shadow-sm">
       <CardContent class="space-y-4 p-5">
+
+        <!-- Search -->
         <div class="relative">
           <Search
-            class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400"
+            class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400"
           />
 
           <Input
             v-model="searchQuery"
             placeholder="Search category name or description..."
             aria-label="Search categories"
-            class="pl-9"
+            class="h-10 border-slate-200 bg-slate-50/50 pl-9 transition-colors focus-visible:bg-white"
           />
         </div>
 
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="mr-1 text-sm font-medium text-slate-500">
-            Status:
-          </span>
+        <!-- Status Filter -->
+        <div
+          class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="mr-1 text-sm font-medium text-slate-500">
+              Status
+            </span>
+
+            <Button
+              type="button"
+              size="sm"
+              :variant="selectedStatus === 'all' ? 'default' : 'outline'"
+              :class="
+                selectedStatus !== 'all'
+                  ? 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  : ''
+              "
+              @click="selectedStatus = 'all'"
+            >
+              All Statuses
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
+              :variant="selectedStatus === 'active' ? 'default' : 'outline'"
+              :class="
+                selectedStatus !== 'active'
+                  ? 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  : ''
+              "
+              @click="selectedStatus = 'active'"
+            >
+              Active
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
+              :variant="selectedStatus === 'inactive' ? 'default' : 'outline'"
+              :class="
+                selectedStatus !== 'inactive'
+                  ? 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  : ''
+              "
+              @click="selectedStatus = 'inactive'"
+            >
+              Inactive
+            </Button>
+          </div>
 
           <Button
+            v-if="searchQuery || selectedStatus !== 'all'"
+            type="button"
+            variant="ghost"
             size="sm"
-            :variant="selectedStatus === 'all' ? 'default' : 'outline'"
-            @click="selectedStatus = 'all'"
+            class="self-start text-slate-500 hover:text-[#2457B8] sm:self-auto"
+            @click="clearFilters"
           >
-            All Statuses
-          </Button>
-
-          <Button
-            size="sm"
-            :variant="selectedStatus === 'active' ? 'default' : 'outline'"
-            @click="selectedStatus = 'active'"
-          >
-            Active
-          </Button>
-
-          <Button
-            size="sm"
-            :variant="selectedStatus === 'inactive' ? 'default' : 'outline'"
-            @click="selectedStatus = 'inactive'"
-          >
-            Inactive
+            Clear filters
           </Button>
         </div>
       </CardContent>
@@ -368,7 +460,9 @@ onMounted(() => {
     <Alert v-if="errorMessage" variant="destructive">
       <AlertCircle class="size-4" />
 
-      <AlertTitle>Unable to Load Categories</AlertTitle>
+      <AlertTitle>
+        Unable to Load Categories
+      </AlertTitle>
 
       <AlertDescription
         class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
@@ -376,39 +470,58 @@ onMounted(() => {
         <span>{{ errorMessage }}</span>
 
         <Button
+          type="button"
           size="sm"
           variant="outline"
           class="shrink-0"
           @click="fetchCategories"
         >
+          <RefreshCw class="mr-2 size-4" />
           Try Again
         </Button>
       </AlertDescription>
     </Alert>
 
     <!-- Loading State -->
-    <div v-if="isLoading" class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+    <div
+      v-else-if="isLoading"
+      class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"
+    >
       <Card
         v-for="item in 6"
         :key="item"
-        class="animate-pulse border-slate-200"
+        class="border-slate-200 shadow-sm"
       >
         <CardContent class="space-y-4 p-5">
           <div class="flex items-center justify-between">
-            <div class="size-11 rounded-xl bg-slate-200" />
-            <div class="h-5 w-16 rounded bg-slate-200" />
+            <div class="size-11 animate-pulse rounded-xl bg-slate-100" />
+            <div class="h-5 w-16 animate-pulse rounded-full bg-slate-100" />
           </div>
 
-          <div class="h-5 w-2/3 rounded bg-slate-200" />
-          <div class="h-4 w-full rounded bg-slate-100" />
-          <div class="h-4 w-1/2 rounded bg-slate-100" />
+          <div class="space-y-2">
+            <div class="h-5 w-2/3 animate-pulse rounded bg-slate-100" />
+            <div class="h-4 w-full animate-pulse rounded bg-slate-100" />
+            <div class="h-4 w-1/2 animate-pulse rounded bg-slate-100" />
+          </div>
+
+          <div class="border-t border-slate-100 pt-3">
+            <div class="h-4 w-1/3 animate-pulse rounded bg-slate-100" />
+          </div>
+
+          <div class="grid grid-cols-3 gap-2">
+            <div
+              v-for="button in 3"
+              :key="button"
+              class="h-9 animate-pulse rounded-md bg-slate-100"
+            />
+          </div>
         </CardContent>
       </Card>
     </div>
 
     <!-- Empty State -->
     <Card
-      v-else-if="!errorMessage && filteredCategories.length === 0"
+      v-else-if="filteredCategories.length === 0"
       class="border-dashed border-slate-300 shadow-none"
     >
       <CardContent class="flex flex-col items-center px-6 py-16 text-center">
@@ -419,10 +532,14 @@ onMounted(() => {
         </div>
 
         <h3 class="text-lg font-semibold text-[#172B67]">
-          {{ categories.length === 0 ? "No Categories Yet" : "No Categories Found" }}
+          {{
+            categories.length === 0
+              ? "No Categories Yet"
+              : "No Categories Found"
+          }}
         </h3>
 
-        <p class="mt-2 max-w-sm text-sm text-slate-500">
+        <p class="mt-2 max-w-sm text-sm leading-relaxed text-slate-500">
           {{
             categories.length === 0
               ? "Create your first category to organize your products."
@@ -431,7 +548,7 @@ onMounted(() => {
         </p>
 
         <Button
-          v-if="categories.length === 0 && !searchQuery && selectedStatus === 'all'"
+          v-if="categories.length === 0"
           class="mt-5 gap-2"
           @click="isCreateDialogOpen = true"
         >
@@ -441,6 +558,7 @@ onMounted(() => {
 
         <Button
           v-else
+          type="button"
           class="mt-5"
           variant="outline"
           @click="clearFilters"
@@ -451,27 +569,38 @@ onMounted(() => {
     </Card>
 
     <!-- Category List -->
-    <template v-else-if="!errorMessage">
+    <template v-else>
+      <!-- List Heading -->
       <div class="flex items-center justify-between">
-        <h3 class="font-semibold text-[#172B67]">
-          Category List
-        </h3>
+        <div>
+          <h3 class="font-semibold text-[#172B67]">
+            Category List
+          </h3>
 
-        <p class="text-sm text-slate-500">
-          {{ filteredCategories.length }} categories
-        </p>
+          <p class="mt-0.5 text-xs text-slate-500">
+            Manage your product categories.
+          </p>
+        </div>
+
+        <Badge
+          variant="secondary"
+          class="border border-slate-200 bg-slate-50 font-medium text-slate-600"
+        >
+          {{ filteredCategories.length.toLocaleString("en-US") }} Categories
+        </Badge>
       </div>
 
+      <!-- Category Cards -->
       <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <Card
           v-for="category in filteredCategories"
           :key="category.id"
-          class="border-slate-200 shadow-sm transition-shadow hover:shadow-md"
+          class="group overflow-hidden border-slate-200 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md"
         >
-          <CardHeader class="space-y-3 pb-3">
+          <CardHeader class="space-y-4 pb-3">
             <div class="flex items-start justify-between gap-3">
               <div
-                class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#2457B8]"
+                class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#2457B8] transition-colors group-hover:bg-blue-100"
               >
                 <Tag class="size-5" />
               </div>
@@ -483,18 +612,19 @@ onMounted(() => {
               </Badge>
             </div>
 
-            <div>
-              <CardTitle class="truncate text-base text-[#172B67]">
+            <div class="min-w-0">
+              <CardTitle class="truncate text-base font-semibold text-[#172B67]">
                 {{ category.name }}
               </CardTitle>
 
-              <p class="mt-1 line-clamp-2 min-h-9 text-sm text-slate-500">
+              <p class="mt-1 line-clamp-2 min-h-10 text-sm leading-relaxed text-slate-500">
                 {{ category.description || "No description provided." }}
               </p>
             </div>
           </CardHeader>
 
           <CardContent class="space-y-4">
+            <!-- Category Information -->
             <div
               class="flex items-center justify-between border-t border-slate-100 pt-3"
             >
@@ -503,8 +633,10 @@ onMounted(() => {
                   Products
                 </p>
 
-                <p class="mt-1 font-semibold text-[#172B67]">
-                  {{ (category.products_count ?? 0).toLocaleString("en-US") }}
+                <p class="mt-1 text-sm font-semibold text-[#172B67]">
+                  {{
+                    (category.products_count ?? 0).toLocaleString("en-US")
+                  }}
                 </p>
               </div>
 
@@ -522,9 +654,10 @@ onMounted(() => {
             <!-- Category Actions -->
             <div class="grid grid-cols-3 gap-2">
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
-                class="gap-1.5"
+                class="gap-1.5 px-2"
                 @click="openCategoryDetails(category.id)"
               >
                 <Eye class="size-4" />
@@ -532,9 +665,10 @@ onMounted(() => {
               </Button>
 
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
-                class="gap-1.5"
+                class="gap-1.5 px-2"
                 @click="openEditDialog(category)"
               >
                 <Pencil class="size-4" />
@@ -545,14 +679,25 @@ onMounted(() => {
                 type="button"
                 variant="outline"
                 size="sm"
-                class="gap-1.5 border-red-200 text-[#C81035] hover:bg-red-50 hover:text-[#C81035]"
+                class="gap-1.5 border-red-200 px-2 text-[#C81035] hover:bg-red-50 hover:text-[#C81035]"
                 :disabled="isDeleting"
                 :aria-busy="isDeleting && pendingDeleteId === category.id"
                 @click="openDeleteDialog(category)"
               >
-                <LoaderCircle v-if="isDeleting && pendingDeleteId === category.id" class="size-4 animate-spin motion-reduce:animate-none" />
+                <LoaderCircle
+                  v-if="isDeleting && pendingDeleteId === category.id"
+                  class="size-4 animate-spin motion-reduce:animate-none"
+                />
+
                 <Trash2 v-else class="size-4" />
-                {{ isDeleting && pendingDeleteId === category.id ? "Deleting…" : "Delete" }}
+
+                <span class="truncate">
+                  {{
+                    isDeleting && pendingDeleteId === category.id
+                      ? "Deleting…"
+                      : "Delete"
+                  }}
+                </span>
               </Button>
             </div>
           </CardContent>

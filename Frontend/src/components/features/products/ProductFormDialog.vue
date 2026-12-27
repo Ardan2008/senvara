@@ -1,4 +1,3 @@
-
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import axios from 'axios'
@@ -59,6 +58,7 @@ const isSubmitting = ref(false)
 const isConfirming = ref(false)
 const errorMessage = ref('')
 const fieldErrors = ref<Record<string, string[]>>({})
+
 let requestVersion = 0
 
 const form = ref({
@@ -133,12 +133,16 @@ async function loadCategories(): Promise<void> {
     categories.value = data.filter(category => category.is_active)
   } catch {
     categories.value = []
-    errorMessage.value = 'Unable to load categories. You can still save this product without a category.'
+    errorMessage.value =
+      'Unable to load categories. You can still save this product without a category.'
   }
 }
 
 function fillForm(product: Product): void {
-  if (product.category && !categories.value.some(category => category.id === product.category_id)) {
+  if (
+    product.category &&
+    !categories.value.some(category => category.id === product.category_id)
+  ) {
     categories.value.push({
       id: product.category.id,
       user_id: product.user_id,
@@ -149,6 +153,7 @@ function fillForm(product: Product): void {
       updated_at: product.updated_at,
     })
   }
+
   form.value = {
     name: product.name,
     sku: product.sku,
@@ -167,6 +172,7 @@ function fillForm(product: Product): void {
 
 async function loadProduct(): Promise<void> {
   const currentRequest = requestVersion
+
   if (!props.productId) {
     errorMessage.value = 'Product ID is missing.'
     return
@@ -176,13 +182,18 @@ async function loadProduct(): Promise<void> {
 
   try {
     const product = await getProduct(props.productId)
+
     if (currentRequest !== requestVersion) return
+
     fillForm(product)
   } catch (error) {
     if (currentRequest !== requestVersion) return
+
     errorMessage.value = getErrorMessage(error)
   } finally {
-    if (currentRequest === requestVersion) isLoading.value = false
+    if (currentRequest === requestVersion) {
+      isLoading.value = false
+    }
   }
 }
 
@@ -207,8 +218,13 @@ function validateForm(): boolean {
 
     if (!value.trim()) {
       errors[field] = ['This field is required.']
-    } else if (!moneyPattern.test(value) || !Number.isFinite(Number(value))) {
-      errors[field] = ['Enter a valid amount with up to 2 decimal places.']
+    } else if (
+      !moneyPattern.test(value) ||
+      !Number.isFinite(Number(value))
+    ) {
+      errors[field] = [
+        'Enter a valid amount with up to 2 decimal places.',
+      ]
     } else if (Number(value) > 9999999999999.99) {
       errors[field] = ['The amount exceeds the allowed limit.']
     }
@@ -237,7 +253,12 @@ function validateForm(): boolean {
 }
 
 async function handleSubmit(): Promise<void> {
-  if (isSubmitting.value || isConfirming.value || isLoading.value || !validateForm()) {
+  if (
+    isSubmitting.value ||
+    isConfirming.value ||
+    isLoading.value ||
+    !validateForm()
+  ) {
     return
   }
 
@@ -266,11 +287,15 @@ async function handleSubmit(): Promise<void> {
 
   try {
     confirmed = await confirm({
-      title: props.mode === 'create' ? 'Create this product?' : 'Save product changes?',
+      title: props.mode === 'create'
+        ? 'Create this product?'
+        : 'Save product changes?',
       description: props.mode === 'create'
         ? 'Review the product details before adding it to your inventory.'
         : 'Apply these changes to the product record?',
-      confirmLabel: props.mode === 'create' ? 'Create product' : 'Save changes',
+      confirmLabel: props.mode === 'create'
+        ? 'Create product'
+        : 'Save changes',
       cancelLabel: 'Cancel',
       summary: [
         `Product: ${payload.name}`,
@@ -298,13 +323,23 @@ async function handleSubmit(): Promise<void> {
       throw new Error('Product ID is missing.')
     }
 
-    notify.success(props.mode === 'create' ? 'Product created successfully.' : 'Product updated successfully.')
+    notify.success(
+      props.mode === 'create'
+        ? 'Product created successfully.'
+        : 'Product updated successfully.',
+    )
+
     emit('update:open', false)
     emit('saved')
   } catch (error) {
-    if (axios.isAxiosError(error) && error.response?.status === 422) {
+    if (
+      axios.isAxiosError(error) &&
+      error.response?.status === 422
+    ) {
       errorMessage.value = getErrorMessage(error)
-    } else if (!(axios.isAxiosError(error) && error.response?.status === 401)) {
+    } else if (
+      !(axios.isAxiosError(error) && error.response?.status === 401)
+    ) {
       notify.error('Unable to save the product. Please try again.')
     }
   } finally {
@@ -322,6 +357,7 @@ watch(
     }
 
     const currentRequest = ++requestVersion
+
     resetForm()
     await loadCategories()
 
@@ -337,207 +373,433 @@ watch(
 <template>
   <Dialog
     :open="open"
-    @update:open="!isSubmitting && !isConfirming && emit('update:open', $event)"
+    @update:open="
+      !isSubmitting &&
+      !isConfirming &&
+      emit('update:open', $event)
+    "
   >
-    <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-162.5">
-      <DialogHeader>
-        <DialogTitle class="text-xl text-[#172B67]">
-          {{ dialogTitle }}
-        </DialogTitle>
-        <DialogDescription>
-          {{ dialogDescription }}
-        </DialogDescription>
+    <DialogContent
+      class="flex max-h-[92vh] flex-col gap-0 overflow-hidden border border-slate-200/80 bg-white p-0 shadow-2xl shadow-slate-900/10 sm:max-w-162.5"
+    >
+      <!-- Fixed Header -->
+      <DialogHeader
+        class="shrink-0 border-b border-slate-100 bg-linear-to-br from-slate-50 via-white to-blue-50/50 px-6 py-5"
+      >
+        <div class="flex items-start gap-3">
+          <div
+            class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-[#172B67] text-white shadow-lg shadow-blue-900/15"
+          >
+            <Plus v-if="mode === 'create'" class="size-5" />
+            <Save v-else class="size-5" />
+          </div>
+
+          <div class="min-w-0">
+            <DialogTitle
+              class="text-xl font-semibold tracking-tight text-[#172B67]"
+            >
+              {{ dialogTitle }}
+            </DialogTitle>
+
+            <DialogDescription
+              class="mt-1 text-sm leading-relaxed text-slate-500"
+            >
+              {{ dialogDescription }}
+            </DialogDescription>
+          </div>
+        </div>
       </DialogHeader>
 
-      <div v-if="isLoading" class="flex items-center justify-center gap-2 py-12 text-sm text-slate-500">
-        <LoaderCircle class="size-5 animate-spin" />
-        Loading product information...
-      </div>
-
-      <form v-else class="space-y-5" @submit.prevent="handleSubmit">
+      <!-- Loading State -->
+      <div
+        v-if="isLoading"
+        class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-y-auto py-12 text-sm text-slate-500"
+      >
         <div
-          v-if="errorMessage"
-          class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+          class="flex size-12 items-center justify-center rounded-2xl bg-blue-50"
         >
-          {{ errorMessage }}
-        </div>
-
-        <div class="grid gap-4 sm:grid-cols-2">
-          <div class="space-y-2">
-            <Label for="product-name">Product Name *</Label>
-            <Input
-              id="product-name"
-              v-model="form.name"
-              maxlength="150"
-              placeholder="e.g. Premium Coffee"
-              :disabled="isSubmitting"
-            />
-            <p v-if="getFieldError('name')" class="text-xs text-red-600">
-              {{ getFieldError('name') }}
-            </p>
-          </div>
-
-          <div class="space-y-2">
-            <Label for="product-sku">SKU *</Label>
-            <Input
-              id="product-sku"
-              v-model="form.sku"
-              maxlength="100"
-              placeholder="e.g. COFFEE-001"
-              :disabled="isSubmitting"
-            />
-            <p v-if="getFieldError('sku')" class="text-xs text-red-600">
-              {{ getFieldError('sku') }}
-            </p>
-          </div>
-
-          <div class="space-y-2 sm:col-span-2">
-            <Label>Category</Label>
-            <Select
-              v-model="form.category_id"
-              :disabled="isSubmitting"
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="Select a category (optional)" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">Uncategorized</SelectItem>
-                <SelectItem
-                  v-for="category in categories"
-                  :key="category.id"
-                  :value="String(category.id)"
-                >
-                  {{ category.name }}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div class="space-y-2 sm:col-span-2">
-            <Label for="product-description">Description</Label>
-            <Textarea
-              id="product-description"
-              v-model="form.description"
-              rows="3"
-              maxlength="16000"
-              placeholder="Describe your product..."
-              :disabled="isSubmitting"
-            />
-          </div>
-        </div>
-
-        <div class="border-t border-slate-200 pt-4">
-          <h3 class="mb-4 text-sm font-semibold text-[#172B67]">
-            Pricing Information
-          </h3>
-
-          <div class="grid gap-4 sm:grid-cols-2">
-            <div class="space-y-2">
-              <Label for="product-cost">Cost Price (IDR) *</Label>
-              <Input
-                id="product-cost"
-                v-model="form.cost_price"
-                type="text"
-                inputmode="decimal"
-                placeholder="0.00"
-                :disabled="isSubmitting"
-              />
-              <p v-if="getFieldError('cost_price')" class="text-xs text-red-600">
-                {{ getFieldError('cost_price') }}
-              </p>
-            </div>
-
-            <div class="space-y-2">
-              <Label for="product-selling">Selling Price (IDR) *</Label>
-              <Input
-                id="product-selling"
-                v-model="form.selling_price"
-                type="text"
-                inputmode="decimal"
-                placeholder="0.00"
-                :disabled="isSubmitting"
-              />
-              <p v-if="getFieldError('selling_price')" class="text-xs text-red-600">
-                {{ getFieldError('selling_price') }}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div class="border-t border-slate-200 pt-4">
-          <h3 class="mb-4 text-sm font-semibold text-[#172B67]">
-            Inventory Information
-          </h3>
-
-          <div class="grid gap-4 sm:grid-cols-3">
-            <div class="space-y-2">
-              <Label for="product-stock">Initial Stock *</Label>
-              <Input
-                id="product-stock"
-                v-model="form.stock"
-                type="number"
-                min="0"
-                step="1"
-                :disabled="isSubmitting"
-              />
-              <p v-if="getFieldError('stock')" class="text-xs text-red-600">
-                {{ getFieldError('stock') }}
-              </p>
-            </div>
-
-            <div class="space-y-2">
-              <Label for="product-minimum-stock">Minimum Stock *</Label>
-              <Input
-                id="product-minimum-stock"
-                v-model="form.minimum_stock"
-                type="number"
-                min="0"
-                step="1"
-                :disabled="isSubmitting"
-              />
-              <p v-if="getFieldError('minimum_stock')" class="text-xs text-red-600">
-                {{ getFieldError('minimum_stock') }}
-              </p>
-            </div>
-
-            <div class="space-y-2">
-              <Label for="product-unit">Unit *</Label>
-              <Input
-                id="product-unit"
-                v-model="form.unit"
-                maxlength="30"
-                placeholder="pcs"
-                :disabled="isSubmitting"
-              />
-              <p v-if="getFieldError('unit')" class="text-xs text-red-600">
-                {{ getFieldError('unit') }}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div class="flex items-center justify-between rounded-lg border border-slate-200 p-4">
-          <div>
-            <Label for="product-active" class="font-medium">
-              Active Product
-            </Label>
-            <p class="mt-1 text-xs text-slate-500">
-              Make this product available for business operations.
-            </p>
-          </div>
-
-          <Switch
-            id="product-active"
-            v-model:checked="form.is_active"
-            :disabled="isSubmitting"
+          <LoaderCircle
+            class="size-6 animate-spin text-[#2457B8] motion-reduce:animate-none"
           />
         </div>
 
-        <DialogFooter class="gap-2">
+        <span>Loading product information...</span>
+      </div>
+
+      <!-- Form -->
+      <form
+        v-else
+        class="flex min-h-0 flex-1 flex-col overflow-hidden"
+        @submit.prevent="handleSubmit"
+      >
+        <!-- Scrollable Form Content -->
+        <div
+          class="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-6 py-5"
+        >
+          <!-- Error Message -->
+          <div
+            v-if="errorMessage"
+            class="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50/80 px-4 py-3 text-sm text-red-700"
+          >
+            <span class="mt-0.5 size-2 shrink-0 rounded-full bg-red-500" />
+            <p>{{ errorMessage }}</p>
+          </div>
+
+          <!-- Basic Information -->
+          <section class="space-y-4">
+            <div class="flex items-center gap-2">
+              <div
+                class="flex size-8 items-center justify-center rounded-lg bg-blue-50 text-[#2457B8]"
+              >
+                <span class="text-xs font-bold">01</span>
+              </div>
+
+              <div>
+                <h3 class="text-sm font-semibold text-slate-800">
+                  Basic Information
+                </h3>
+                <p class="text-xs text-slate-500">
+                  Product identity and classification
+                </p>
+              </div>
+            </div>
+
+            <div class="grid gap-4 sm:grid-cols-2">
+              <div class="space-y-2">
+                <Label
+                  for="product-name"
+                  class="text-xs font-semibold text-slate-700"
+                >
+                  Product Name <span class="text-red-500">*</span>
+                </Label>
+
+                <Input
+                  id="product-name"
+                  v-model="form.name"
+                  maxlength="150"
+                  placeholder="e.g. Premium Coffee"
+                  :disabled="isSubmitting"
+                  class="h-10 rounded-xl border-slate-200 bg-white transition-all focus-visible:border-[#2457B8] focus-visible:ring-[#2457B8]/15"
+                />
+
+                <p
+                  v-if="getFieldError('name')"
+                  class="text-xs text-red-600"
+                >
+                  {{ getFieldError('name') }}
+                </p>
+              </div>
+
+              <div class="space-y-2">
+                <Label
+                  for="product-sku"
+                  class="text-xs font-semibold text-slate-700"
+                >
+                  SKU <span class="text-red-500">*</span>
+                </Label>
+
+                <Input
+                  id="product-sku"
+                  v-model="form.sku"
+                  maxlength="100"
+                  placeholder="e.g. COFFEE-001"
+                  :disabled="isSubmitting"
+                  class="h-10 rounded-xl border-slate-200 bg-white transition-all focus-visible:border-[#2457B8] focus-visible:ring-[#2457B8]/15"
+                />
+
+                <p
+                  v-if="getFieldError('sku')"
+                  class="text-xs text-red-600"
+                >
+                  {{ getFieldError('sku') }}
+                </p>
+              </div>
+
+              <div class="space-y-2 sm:col-span-2">
+                <Label class="text-xs font-semibold text-slate-700">
+                  Category
+                </Label>
+
+                <Select
+                  v-model="form.category_id"
+                  :disabled="isSubmitting"
+                >
+                  <SelectTrigger
+                    class="h-10 rounded-xl border-slate-200 bg-white focus:ring-[#2457B8]/15"
+                  >
+                    <SelectValue
+                      placeholder="Select a category (optional)"
+                    />
+                  </SelectTrigger>
+
+                  <SelectContent>
+                    <SelectItem value="none">
+                      Uncategorized
+                    </SelectItem>
+
+                    <SelectItem
+                      v-for="category in categories"
+                      :key="category.id"
+                      :value="String(category.id)"
+                    >
+                      {{ category.name }}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div class="space-y-2 sm:col-span-2">
+                <Label
+                  for="product-description"
+                  class="text-xs font-semibold text-slate-700"
+                >
+                  Description
+                  <span class="ml-1 font-normal text-slate-400">
+                    (Optional)
+                  </span>
+                </Label>
+
+                <Textarea
+                  id="product-description"
+                  v-model="form.description"
+                  rows="3"
+                  maxlength="16000"
+                  placeholder="Write a short description about this product..."
+                  :disabled="isSubmitting"
+                  class="resize-y rounded-xl border-slate-200 bg-white leading-relaxed focus-visible:border-[#2457B8] focus-visible:ring-[#2457B8]/15"
+                />
+              </div>
+            </div>
+          </section>
+
+          <div
+            class="h-px bg-linear-to-r from-transparent via-slate-200 to-transparent"
+          />
+
+          <!-- Pricing Information -->
+          <section class="space-y-4">
+            <div class="flex items-center gap-2">
+              <div
+                class="flex size-8 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600"
+              >
+                <span class="text-xs font-bold">02</span>
+              </div>
+
+              <div>
+                <h3 class="text-sm font-semibold text-slate-800">
+                  Pricing Information
+                </h3>
+                <p class="text-xs text-slate-500">
+                  Set cost and selling prices
+                </p>
+              </div>
+            </div>
+
+            <div class="grid gap-4 sm:grid-cols-2">
+              <div class="space-y-2">
+                <Label
+                  for="product-cost"
+                  class="text-xs font-semibold text-slate-700"
+                >
+                  Cost Price (IDR) <span class="text-red-500">*</span>
+                </Label>
+
+                <Input
+                  id="product-cost"
+                  v-model="form.cost_price"
+                  type="text"
+                  inputmode="decimal"
+                  placeholder="0.00"
+                  :disabled="isSubmitting"
+                  class="h-10 rounded-xl border-slate-200 focus-visible:border-[#2457B8] focus-visible:ring-[#2457B8]/15"
+                />
+
+                <p
+                  v-if="getFieldError('cost_price')"
+                  class="text-xs text-red-600"
+                >
+                  {{ getFieldError('cost_price') }}
+                </p>
+              </div>
+
+              <div class="space-y-2">
+                <Label
+                  for="product-selling"
+                  class="text-xs font-semibold text-slate-700"
+                >
+                  Selling Price (IDR) <span class="text-red-500">*</span>
+                </Label>
+
+                <Input
+                  id="product-selling"
+                  v-model="form.selling_price"
+                  type="text"
+                  inputmode="decimal"
+                  placeholder="0.00"
+                  :disabled="isSubmitting"
+                  class="h-10 rounded-xl border-slate-200 focus-visible:border-[#2457B8] focus-visible:ring-[#2457B8]/15"
+                />
+
+                <p
+                  v-if="getFieldError('selling_price')"
+                  class="text-xs text-red-600"
+                >
+                  {{ getFieldError('selling_price') }}
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <div
+            class="h-px bg-linear-to-r from-transparent via-slate-200 to-transparent"
+          />
+
+          <!-- Inventory Information -->
+          <section class="space-y-4">
+            <div class="flex items-center gap-2">
+              <div
+                class="flex size-8 items-center justify-center rounded-lg bg-cyan-50 text-cyan-700"
+              >
+                <span class="text-xs font-bold">03</span>
+              </div>
+
+              <div>
+                <h3 class="text-sm font-semibold text-slate-800">
+                  Inventory Information
+                </h3>
+                <p class="text-xs text-slate-500">
+                  Manage stock levels and measurement units
+                </p>
+              </div>
+            </div>
+
+            <div class="grid gap-4 sm:grid-cols-3">
+              <div class="space-y-2">
+                <Label
+                  for="product-stock"
+                  class="text-xs font-semibold text-slate-700"
+                >
+                  Initial Stock <span class="text-red-500">*</span>
+                </Label>
+
+                <Input
+                  id="product-stock"
+                  v-model="form.stock"
+                  type="number"
+                  min="0"
+                  step="1"
+                  :disabled="isSubmitting"
+                  class="h-10 rounded-xl border-slate-200 focus-visible:border-[#2457B8] focus-visible:ring-[#2457B8]/15"
+                />
+
+                <p
+                  v-if="getFieldError('stock')"
+                  class="text-xs text-red-600"
+                >
+                  {{ getFieldError('stock') }}
+                </p>
+              </div>
+
+              <div class="space-y-2">
+                <Label
+                  for="product-minimum-stock"
+                  class="text-xs font-semibold text-slate-700"
+                >
+                  Minimum Stock <span class="text-red-500">*</span>
+                </Label>
+
+                <Input
+                  id="product-minimum-stock"
+                  v-model="form.minimum_stock"
+                  type="number"
+                  min="0"
+                  step="1"
+                  :disabled="isSubmitting"
+                  class="h-10 rounded-xl border-slate-200 focus-visible:border-[#2457B8] focus-visible:ring-[#2457B8]/15"
+                />
+
+                <p
+                  v-if="getFieldError('minimum_stock')"
+                  class="text-xs text-red-600"
+                >
+                  {{ getFieldError('minimum_stock') }}
+                </p>
+              </div>
+
+              <div class="space-y-2">
+                <Label
+                  for="product-unit"
+                  class="text-xs font-semibold text-slate-700"
+                >
+                  Unit <span class="text-red-500">*</span>
+                </Label>
+
+                <Input
+                  id="product-unit"
+                  v-model="form.unit"
+                  maxlength="30"
+                  placeholder="pcs"
+                  :disabled="isSubmitting"
+                  class="h-10 rounded-xl border-slate-200 focus-visible:border-[#2457B8] focus-visible:ring-[#2457B8]/15"
+                />
+
+                <p
+                  v-if="getFieldError('unit')"
+                  class="text-xs text-red-600"
+                >
+                  {{ getFieldError('unit') }}
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <!-- Product Status -->
+          <div
+            class="flex items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 transition-colors hover:border-blue-200 hover:bg-blue-50/30"
+          >
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span
+                  class="size-2 rounded-full"
+                  :class="
+                    form.is_active ? 'bg-emerald-500' : 'bg-slate-400'
+                  "
+                />
+
+                <Label
+                  for="product-active"
+                  class="cursor-pointer text-sm font-semibold text-slate-800"
+                >
+                  Active Product
+                </Label>
+              </div>
+
+              <p class="mt-1 text-xs leading-relaxed text-slate-500">
+                {{
+                  form.is_active
+                    ? 'This product is active and available for business operations.'
+                    : 'This product is inactive and unavailable for normal operations.'
+                }}
+              </p>
+            </div>
+
+            <Switch
+              id="product-active"
+              v-model:checked="form.is_active"
+              :disabled="isSubmitting"
+            />
+          </div>
+        </div>
+
+        <!-- Fixed Footer -->
+        <DialogFooter
+          class="shrink-0 border-t border-slate-100 bg-white px-6 py-4"
+        >
           <Button
             type="button"
             variant="outline"
-            :disabled="isSubmitting"
+            class="h-10 rounded-xl border-slate-200 px-5"
+            :disabled="isSubmitting || isConfirming"
             @click="emit('update:open', false)"
           >
             Cancel
@@ -545,14 +807,34 @@ watch(
 
           <Button
             type="submit"
-            class="gap-2"
-            :disabled="isSubmitting"
+            class="h-10 gap-2 rounded-xl bg-[#172B67] px-5 text-white shadow-md shadow-blue-900/10 transition-all hover:bg-[#2457B8] hover:shadow-lg hover:shadow-blue-900/15"
+            :disabled="isSubmitting || isConfirming || isLoading"
             :aria-busy="isSubmitting"
           >
-            <LoaderCircle v-if="isSubmitting" class="size-4 animate-spin motion-reduce:animate-none" />
-            <Save v-else-if="mode === 'edit'" class="size-4" />
-            <Plus v-else class="size-4" />
-            {{ isSubmitting ? 'Saving...' : mode === 'create' ? 'Create Product' : 'Save Changes' }}
+            <LoaderCircle
+              v-if="isSubmitting || isConfirming"
+              class="size-4 animate-spin"
+            />
+
+            <Save
+              v-else-if="mode === 'edit'"
+              class="size-4"
+            />
+
+            <Plus
+              v-else
+              class="size-4"
+            />
+
+            {{
+              isConfirming
+                ? 'Waiting for confirmation...'
+                : isSubmitting
+                  ? 'Saving...'
+                  : mode === 'create'
+                    ? 'Create Product'
+                    : 'Save Changes'
+            }}
           </Button>
         </DialogFooter>
       </form>

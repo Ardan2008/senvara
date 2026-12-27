@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import {
-  ArrowUpRight,
-  Sparkles,
-} from 'lucide-vue-next'
+import { onBeforeUnmount, onMounted, nextTick, ref } from 'vue'
+import { ArrowUpRight, Sparkles } from 'lucide-vue-next'
+import { gsap } from 'gsap'
+import { ScrollTrigger } from 'gsap/ScrollTrigger'
+
+const footerRef = ref<HTMLElement | null>(null)
 
 const currentYear = new Date().getFullYear()
 
@@ -13,87 +15,190 @@ const navigation = [
   { label: 'About', href: '#about' },
 ]
 
-const accountLinks = [
-  { label: 'Sign In', href: '/login' },
-  { label: 'Create Account', href: '/register' },
-]
+let animationContext: gsap.Context | null = null
+
+gsap.registerPlugin(ScrollTrigger)
+
+onMounted(async () => {
+  await nextTick()
+
+  if (!footerRef.value) return
+
+  animationContext = gsap.context(() => {
+    const footer = footerRef.value
+    if (!footer) return
+
+    const brand = footer.querySelector('.footer-brand')
+    const columns = gsap.utils.toArray<HTMLElement>('.footer-column', footer)
+    const bottom = footer.querySelector('.footer-bottom')
+    const divider = footer.querySelector('.footer-divider')
+
+    gsap.set(brand, {
+      opacity: 0,
+      y: 35,
+    })
+
+    gsap.set(columns, {
+      opacity: 0,
+      y: 45,
+      rotateX: 8,
+      transformPerspective: 1000,
+      transformOrigin: 'center bottom',
+    })
+
+    gsap.set(divider, {
+      scaleX: 0,
+      transformOrigin: 'left center',
+    })
+
+    gsap.set(bottom, {
+      opacity: 0,
+      y: 20,
+    })
+
+    const timeline = gsap.timeline({
+      scrollTrigger: {
+        trigger: footer,
+        start: 'top 90%',
+        toggleActions: 'play none none none',
+      },
+    })
+
+    timeline
+      .to(brand, {
+        opacity: 1,
+        y: 0,
+        duration: 0.8,
+        ease: 'power3.out',
+      })
+      .to(columns, {
+        opacity: 1,
+        y: 0,
+        rotateX: 0,
+        duration: 0.8,
+        stagger: 0.16,
+        ease: 'power3.out',
+      }, '-=0.45')
+      .to(divider, {
+        scaleX: 1,
+        duration: 0.9,
+        ease: 'power3.inOut',
+      }, '-=0.2')
+      .to(bottom, {
+        opacity: 1,
+        y: 0,
+        duration: 0.7,
+        ease: 'power3.out',
+      }, '-=0.35')
+  }, footerRef.value)
+})
+
+onBeforeUnmount(() => {
+  animationContext?.revert()
+  animationContext = null
+})
 </script>
 
 <template>
-  <footer class="border-t border-slate-200 bg-white">
-    <div class="mx-auto max-w-7xl px-6 pb-8 pt-16 lg:px-8">
-      <div class="grid gap-12 sm:grid-cols-2 lg:grid-cols-4">
+  <footer
+    ref="footerRef"
+    class="relative overflow-hidden border-t border-slate-100 bg-white"
+  >
+    <!-- Subtle ambient background -->
+    <div class="pointer-events-none absolute -right-40 -top-40 size-96 rounded-full bg-brand-cyan/[0.04] blur-3xl" />
+
+    <div class="relative mx-auto max-w-7xl px-5 py-12 sm:px-6 sm:py-14 lg:px-8">
+      <div class="grid gap-10 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr]">
         <!-- Brand -->
-        <div class="lg:col-span-2">
-          <RouterLink to="/" class="inline-flex">
-            <span class="text-2xl font-extrabold tracking-tight text-brand-navy">
+        <div class="footer-brand">
+          <RouterLink
+            to="/"
+            class="group inline-flex items-center gap-2"
+          >
+            <span class="flex size-9 items-center justify-center rounded-lg bg-brand-navy text-white shadow-sm transition-all duration-300 group-hover:-translate-y-1 group-hover:bg-brand-blue group-hover:shadow-lg group-hover:shadow-brand-blue/20">
+              <Sparkles class="size-4 transition-transform duration-500 group-hover:rotate-12" />
+            </span>
+
+            <span class="text-xl font-extrabold tracking-tight text-brand-navy">
               SENVARA
             </span>
           </RouterLink>
 
-          <p class="mt-5 max-w-sm text-sm leading-7 text-slate-600">
+          <p class="mt-4 max-w-sm text-xs leading-7 text-slate-500">
             An AI-powered business management platform that helps
             UMKM owners organize operations, understand performance,
             and make smarter business decisions.
           </p>
-
-          <div
-            class="mt-6 inline-flex items-center gap-2 rounded-full bg-brand-ice px-4 py-2 text-xs font-semibold text-brand-blue"
-          >
-            <Sparkles class="size-4 text-brand-cyan" />
-            Smarter Business Management
-          </div>
         </div>
 
-        <!-- Navigation -->
-        <div>
-          <h3 class="text-sm font-bold text-brand-navy">
+        <!-- Explore -->
+        <div class="footer-column">
+          <h3 class="text-xs font-bold text-brand-navy">
             Explore
           </h3>
 
-          <ul class="mt-5 space-y-3">
-            <li v-for="item in navigation" :key="item.label">
+          <ul class="mt-4 space-y-3">
+            <li
+              v-for="item in navigation"
+              :key="item.label"
+            >
               <a
                 :href="item.href"
-                class="text-sm text-slate-600 transition-colors hover:text-brand-blue"
+                class="group inline-flex items-center gap-1 text-xs text-slate-500 transition-colors duration-300 hover:text-brand-blue"
               >
                 {{ item.label }}
+
+                <ArrowUpRight class="size-3 -translate-y-0.5 opacity-0 transition-all duration-300 group-hover:translate-x-0.5 group-hover:opacity-100" />
               </a>
             </li>
           </ul>
         </div>
 
         <!-- Account -->
-        <div>
-          <h3 class="text-sm font-bold text-brand-navy">
+        <div class="footer-column">
+          <h3 class="text-xs font-bold text-brand-navy">
             Your Account
           </h3>
 
-          <ul class="mt-5 space-y-3">
-            <li v-for="item in accountLinks" :key="item.label">
+          <ul class="mt-4 space-y-3">
+            <li>
               <RouterLink
-                :to="item.href"
-                class="inline-flex items-center gap-1 text-sm text-slate-600 transition-colors hover:text-brand-blue"
+                to="/login"
+                class="group inline-flex items-center gap-1 text-xs text-slate-500 transition-colors duration-300 hover:text-brand-blue"
               >
-                {{ item.label }}
-                <ArrowUpRight class="size-3.5" />
+                Sign In
+
+                <ArrowUpRight class="size-3 -translate-y-0.5 transition-transform duration-300 group-hover:translate-x-0.5" />
+              </RouterLink>
+            </li>
+
+            <li>
+              <RouterLink
+                to="/register"
+                class="group inline-flex items-center gap-1 text-xs text-slate-500 transition-colors duration-300 hover:text-brand-blue"
+              >
+                Create Account
+
+                <ArrowUpRight class="size-3 -translate-y-0.5 transition-transform duration-300 group-hover:translate-x-0.5" />
               </RouterLink>
             </li>
           </ul>
         </div>
       </div>
 
-      <!-- Bottom Bar -->
-      <div
-        class="mt-14 flex flex-col gap-4 border-t border-slate-200 pt-7 sm:flex-row sm:items-center sm:justify-between"
-      >
-        <p class="text-xs leading-6 text-slate-500">
-          © {{ currentYear }} SENVARA. All rights reserved.
-        </p>
+      <!-- Bottom -->
+      <div class="mt-10">
+        <div class="footer-divider h-px w-full bg-slate-100" />
 
-        <p class="text-xs text-slate-500">
-          Built to help businesses move forward.
-        </p>
+        <div class="footer-bottom mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p class="text-[10px] text-slate-400">
+            © {{ currentYear }} SENVARA. All rights reserved.
+          </p>
+
+          <p class="text-[10px] text-slate-400">
+            Built to help businesses move forward.
+          </p>
+        </div>
       </div>
     </div>
   </footer>

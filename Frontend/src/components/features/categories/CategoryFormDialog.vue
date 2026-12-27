@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { reactive, ref, watch } from "vue";
 import axios from "axios";
-import { LoaderCircle } from "lucide-vue-next";
+import { LoaderCircle, Tag } from "lucide-vue-next";
 
 import {
   createCategory,
@@ -79,9 +79,7 @@ function getFieldError(field: string): string {
 
 function getErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
-    if (error.response?.status === 401) {
-      return "";
-    }
+    if (error.response?.status === 401) return "";
 
     if (error.response?.status === 404) {
       return "This category could not be found.";
@@ -119,17 +117,13 @@ async function loadCategory(): Promise<void> {
   try {
     const category = await getCategory(categoryId);
 
-    if (currentRequest !== requestVersion) {
-      return;
-    }
+    if (currentRequest !== requestVersion) return;
 
     form.name = category.name;
     form.description = category.description || "";
     form.is_active = category.is_active;
   } catch (error) {
-    if (currentRequest !== requestVersion) {
-      return;
-    }
+    if (currentRequest !== requestVersion) return;
 
     errorMessage.value = getErrorMessage(error);
   } finally {
@@ -182,7 +176,13 @@ async function handleSubmit(): Promise<void> {
         `Category: ${payload.name}`,
         `Status: ${payload.is_active ? "Active" : "Inactive"}`,
         ...(payload.description
-          ? [`Description: ${payload.description.length > 120 ? `${payload.description.slice(0, 117)}…` : payload.description}`]
+          ? [
+              `Description: ${
+                payload.description.length > 120
+                  ? `${payload.description.slice(0, 117)}…`
+                  : payload.description
+              }`,
+            ]
           : []),
       ].join("\n"),
     });
@@ -201,14 +201,23 @@ async function handleSubmit(): Promise<void> {
       await createCategory(payload);
     }
 
-    notify.success(isEditMode() ? "Category updated successfully." : "Category created successfully.");
+    notify.success(
+      isEditMode()
+        ? "Category updated successfully."
+        : "Category created successfully.",
+    );
+
     emit("update:open", false);
     emit("saved");
   } catch (error) {
     if (axios.isAxiosError(error) && error.response?.status === 422) {
       errorMessage.value = getErrorMessage(error);
-    } else if (!(axios.isAxiosError(error) && error.response?.status === 401)) {
-      notify.error(`Unable to ${isEditMode() ? "save" : "create"} the category. Please try again.`);
+    } else if (
+      !(axios.isAxiosError(error) && error.response?.status === 401)
+    ) {
+      notify.error(
+        `Unable to ${isEditMode() ? "save" : "create"} the category. Please try again.`,
+      );
     }
   } finally {
     isSubmitting.value = false;
@@ -235,129 +244,177 @@ watch(
 </script>
 
 <template>
-  <Dialog :open="open" @update:open="!isSubmitting && !isConfirming && emit('update:open', $event)">
-    <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-125">
-      <DialogHeader>
-        <DialogTitle class="text-xl text-[#172B67]">
-          {{ isEditMode() ? "Edit Category" : "Create Category" }}
-        </DialogTitle>
+  <Dialog
+    :open="open"
+    @update:open="
+      !isSubmitting && !isConfirming && emit('update:open', $event)
+    "
+  >
+    <DialogContent
+      class="flex max-h-[90vh] flex-col gap-0 overflow-hidden border-slate-200 p-0 shadow-2xl sm:max-w-125"
+    >
+      <!-- Fixed Header -->
+      <DialogHeader class="shrink-0 border-b border-slate-100 px-6 py-5">
+        <div class="flex items-center gap-3">
+          <div
+            class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#2457B8]"
+          >
+            <Tag class="size-5" />
+          </div>
 
-        <DialogDescription>
-          {{
-            isEditMode()
-              ? "Update the category information."
-              : "Create a category to organize your products."
-          }}
-        </DialogDescription>
+          <div class="min-w-0">
+            <DialogTitle class="text-lg font-semibold text-[#172B67]">
+              {{ isEditMode() ? "Edit Category" : "Create Category" }}
+            </DialogTitle>
+
+            <DialogDescription class="mt-1 text-sm">
+              {{
+                isEditMode()
+                  ? "Update the category information."
+                  : "Create a category to organize your products."
+              }}
+            </DialogDescription>
+          </div>
+        </div>
       </DialogHeader>
 
-      <!-- Loading Category -->
+      <!-- Loading -->
       <div
         v-if="isLoading"
-        class="flex flex-col items-center justify-center gap-3 py-12 text-sm text-slate-500"
+        class="flex min-h-64 flex-1 flex-col items-center justify-center gap-3 text-sm text-slate-500"
       >
         <LoaderCircle class="size-7 animate-spin text-[#2457B8]" />
         Loading category information...
       </div>
 
-      <form v-else class="space-y-5" @submit.prevent="handleSubmit">
-        <Alert v-if="errorMessage" variant="destructive">
-          <AlertDescription>
-            {{ errorMessage }}
-          </AlertDescription>
-        </Alert>
-
-        <!-- Category Name -->
-        <div class="space-y-2">
-          <Label for="category-name">
-            Category Name
-            <span class="text-[#C81035]">*</span>
-          </Label>
-
-          <Input
-            id="category-name"
-            v-model="form.name"
-            placeholder="e.g. Food & Beverages"
-            maxlength="100"
-            :disabled="isSubmitting"
-            :aria-invalid="Boolean(getFieldError('name'))"
-          />
-
-          <p v-if="getFieldError('name')" class="text-xs text-[#C81035]">
-            {{ getFieldError("name") }}
-          </p>
-
-          <p class="text-xs text-slate-400">
-            Maximum 100 characters.
-          </p>
-        </div>
-
-        <!-- Description -->
-        <div class="space-y-2">
-          <Label for="category-description">
-            Description
-          </Label>
-
-          <Textarea
-            id="category-description"
-            v-model="form.description"
-            placeholder="Describe what products belong to this category..."
-            rows="4"
-            maxlength="16000"
-            :disabled="isSubmitting"
-          />
-
-          <p
-            v-if="getFieldError('description')"
-            class="text-xs text-[#C81035]"
-          >
-            {{ getFieldError("description") }}
-          </p>
-        </div>
-
-        <!-- Status -->
+      <!-- Form -->
+      <form
+        v-else
+        class="flex min-h-0 flex-1 flex-col"
+        @submit.prevent="handleSubmit"
+      >
+        <!-- Scrollable Form Content -->
         <div
-          class="flex items-center justify-between rounded-lg border border-slate-200 p-4"
+          class="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-6 py-5"
         >
-          <div class="space-y-1">
-            <Label for="category-active">Active Category</Label>
+          <Alert v-if="errorMessage" variant="destructive">
+            <AlertDescription>
+              {{ errorMessage }}
+            </AlertDescription>
+          </Alert>
 
-            <p class="text-xs text-slate-500">
-              Active categories can be assigned to products.
+          <!-- Category Name -->
+          <div class="space-y-2">
+            <Label for="category-name" class="text-sm font-medium text-slate-700">
+              Category Name
+              <span class="text-[#C81035]">*</span>
+            </Label>
+
+            <Input
+              id="category-name"
+              v-model="form.name"
+              placeholder="e.g. Food & Beverages"
+              maxlength="100"
+              :disabled="isSubmitting"
+              :aria-invalid="Boolean(getFieldError('name'))"
+              class="h-10"
+            />
+
+            <p v-if="getFieldError('name')" class="text-xs text-[#C81035]">
+              {{ getFieldError("name") }}
+            </p>
+
+            <p class="text-xs text-slate-400">
+              Maximum 100 characters.
             </p>
           </div>
 
-          <Switch
-            id="category-active"
-            v-model:checked="form.is_active"
-            :disabled="isSubmitting"
-          />
+          <!-- Description -->
+          <div class="space-y-2">
+            <Label
+              for="category-description"
+              class="text-sm font-medium text-slate-700"
+            >
+              Description
+            </Label>
+
+            <Textarea
+              id="category-description"
+              v-model="form.description"
+              placeholder="Describe what products belong to this category..."
+              rows="4"
+              maxlength="16000"
+              :disabled="isSubmitting"
+              class="resize-y"
+            />
+
+            <p
+              v-if="getFieldError('description')"
+              class="text-xs text-[#C81035]"
+            >
+              {{ getFieldError("description") }}
+            </p>
+          </div>
+
+          <!-- Status -->
+          <div
+            class="flex items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4"
+          >
+            <div class="space-y-1">
+              <Label
+                for="category-active"
+                class="text-sm font-medium text-[#172B67]"
+              >
+                Active Category
+              </Label>
+
+              <p class="text-xs leading-relaxed text-slate-500">
+                Active categories can be assigned to products.
+              </p>
+            </div>
+
+            <Switch
+              id="category-active"
+              v-model:checked="form.is_active"
+              :disabled="isSubmitting"
+            />
+          </div>
         </div>
 
-        <DialogFooter>
+        <!-- Fixed Footer -->
+        <DialogFooter
+          class="shrink-0 border-t border-slate-100 bg-white px-6 py-4"
+        >
           <Button
             type="button"
             variant="outline"
-            :disabled="isSubmitting"
+            :disabled="isSubmitting || isConfirming"
             @click="emit('update:open', false)"
           >
             Cancel
           </Button>
 
-          <Button type="submit" :disabled="isSubmitting" :aria-busy="isSubmitting" class="gap-2">
+          <Button
+            type="submit"
+            :disabled="isSubmitting || isConfirming || isLoading"
+            :aria-busy="isSubmitting"
+            class="min-w-32 gap-2"
+          >
             <LoaderCircle
-              v-if="isSubmitting"
+              v-if="isSubmitting || isConfirming"
               class="size-4 animate-spin motion-reduce:animate-none"
             />
 
             {{
-              isSubmitting
-                ? isEditMode()
-                  ? "Saving..."
-                  : "Creating..."
-                : isEditMode()
-                  ? "Save Changes"
-                  : "Create Category"
+              isConfirming
+                ? "Waiting..."
+                : isSubmitting
+                  ? isEditMode()
+                    ? "Saving..."
+                    : "Creating..."
+                  : isEditMode()
+                    ? "Save Changes"
+                    : "Create Category"
             }}
           </Button>
         </DialogFooter>

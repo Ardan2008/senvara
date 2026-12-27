@@ -27,10 +27,56 @@ const router = createRouter({
       },
     },
     {
+      path: "/platform/login",
+      name: "platform.login",
+      component: () => import("@/pages/auth/PlatformLoginPage.vue"),
+      meta: {
+        guestOnly: true,
+      },
+    },
+    {
+      path: "/platform",
+      component: () => import("@/layouts/PlatformLayout.vue"),
+      meta: {
+        requiresAuth: true,
+        roles: ["platform_owner", "platform_admin"],
+      },
+      children: [
+        {
+          path: "",
+          redirect: { name: "platform.dashboard" },
+        },
+        {
+          path: "dashboard",
+          name: "platform.dashboard",
+          component: () => import("@/pages/platform/PlatformDashboardPage.vue"),
+        },
+        {
+          path: "business-accounts",
+          name: "platform.business-accounts",
+          component: () => import("@/pages/platform/PlatformBusinessAccountsPage.vue"),
+        },
+        {
+          path: "admin-management",
+          name: "platform.admin-management",
+          component: () => import("@/pages/platform/PlatformAdminManagementPage.vue"),
+          meta: {
+            roles: ["platform_owner"],
+          },
+        },
+        {
+          path: "profile",
+          name: "platform.profile",
+          component: () => import("@/pages/shared/ProfilePage.vue"),
+        },
+      ],
+    },
+    {
       path: "/app",
       component: () => import("@/layouts/AppLayout.vue"),
       meta: {
         requiresAuth: true,
+        roles: ["business_owner"],
       },
       children: [
         {
@@ -82,6 +128,11 @@ const router = createRouter({
           name: "app.approval-requests",
           component: () => import("@/pages/app/ApprovalRequestsPage.vue"),
         },
+        {
+          path: "profile",
+          name: "app.profile",
+          component: () => import("@/pages/shared/ProfilePage.vue"),
+        },
       ],
     },
     {
@@ -96,6 +147,13 @@ const router = createRouter({
   },
 });
 
+function homeForRole(role?: string): { name: string } {
+  if (role === "platform_owner" || role === "platform_admin") {
+    return { name: "platform.dashboard" };
+  }
+  return { name: "app.dashboard" };
+}
+
 router.beforeEach(async (to) => {
   const authStore = useAuthStore();
 
@@ -108,14 +166,20 @@ router.beforeEach(async (to) => {
   }
 
   if (to.meta.guestOnly && authStore.isAuthenticated) {
-    return { name: "app.dashboard" };
+    return homeForRole(authStore.user?.role);
   }
 
   if (to.meta.requiresAuth && !authStore.isAuthenticated) {
+    const loginName = String(to.path).startsWith("/platform") ? "platform.login" : "login";
     return {
-      name: "login",
+      name: loginName,
       query: { redirect: to.fullPath },
     };
+  }
+
+  const roles = to.meta.roles as string[] | undefined;
+  if (roles && authStore.isAuthenticated && !roles.includes(authStore.user?.role ?? "")) {
+    return homeForRole(authStore.user?.role);
   }
 
   return true;

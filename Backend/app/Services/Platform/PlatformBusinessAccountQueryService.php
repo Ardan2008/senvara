@@ -69,4 +69,64 @@ class PlatformBusinessAccountQueryService
             ],
         ];
     }
+
+    /**
+     * @return array{
+     *     id:int,
+     *     display_name:string,
+     *     email:string,
+     *     registered_at:string,
+     *     status:string,
+     *     total_products:int,
+     *     total_sales:int
+     * }|null
+     */
+    public function findDetails(int $id): ?array
+    {
+        $account = User::query()
+            ->where('role', User::ROLE_BUSINESS_OWNER)
+            ->withCount(['products', 'sales'])
+            ->find($id);
+
+        if (! $account) {
+            return null;
+        }
+
+        return [
+            'id' => (int) $account->id,
+            'display_name' => (string) $account->name,
+            'email' => (string) $account->email,
+            'registered_at' => $account->created_at->toIso8601String(),
+            'status' => (string) $account->status,
+            'total_products' => (int) $account->products_count,
+            'total_sales' => (int) $account->sales_count,
+        ];
+    }
+
+    public function updateStatus(int $id, string $status): ?array
+    {
+        Validator::make(
+            ['status' => $status],
+            [
+                'status' => [
+                    'required',
+                    'string',
+                    'in:'.User::STATUS_ACTIVE.','.User::STATUS_INACTIVE,
+                ],
+            ],
+        )->validate();
+
+        $account = User::query()
+            ->where('role', User::ROLE_BUSINESS_OWNER)
+            ->find($id);
+
+        if (! $account) {
+            return null;
+        }
+
+        $account->status = $status;
+        $account->save();
+
+        return $this->findDetails($id);
+    }
 }

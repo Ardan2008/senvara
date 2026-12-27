@@ -1,82 +1,565 @@
-<script setup lang="ts">
-import { ArrowRight, ArrowUpRight, Sparkles } from 'lucide-vue-next'
 
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+<script setup lang="ts">
+import {
+  onBeforeUnmount,
+  onMounted,
+  nextTick,
+  ref,
+} from "vue";
+import { gsap } from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Sparkles,
+  TrendingUp,
+  Package,
+  ShoppingCart,
+  Wallet,
+} from "lucide-vue-next";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardFooter,
   CardHeader,
   CardTitle,
-} from '@/components/ui/card'
+} from "@/components/ui/card";
+
+const previewRef = ref<HTMLElement | null>(null);
+const glassFrameRef = ref<HTMLElement | null>(null);
+const dashboardSurfaceRef = ref<HTMLElement | null>(null);
+const glowRef = ref<HTMLElement | null>(null);
+
+let animationContext: gsap.Context | null = null;
+let matchMedia: ReturnType<typeof gsap.matchMedia> | null = null;
 
 const metrics = [
   {
-    label: 'Total Revenue',
-    value: 'Rp 12.5M',
-    description: 'Business performance',
-    icon: ArrowUpRight,
-    color: 'text-success',
+    label: "Total Revenue",
+    value: "Rp 12.5M",
+    change: "+12.8%",
+    icon: Wallet,
+    color: "text-emerald-600",
   },
   {
-    label: 'Total Products',
-    value: '248',
-    description: 'Inventory overview',
-    icon: ArrowUpRight,
-    color: 'text-brand-blue',
+    label: "Total Products",
+    value: "248",
+    change: "Inventory",
+    icon: Package,
+    color: "text-brand-blue",
   },
-]
+  {
+    label: "Total Sales",
+    value: "1,284",
+    change: "+8.4%",
+    icon: ShoppingCart,
+    color: "text-brand-cyan",
+  },
+];
+
+const chartBars = [35, 52, 43, 68, 56, 88, 72, 95, 66, 82, 59, 90];
+
+const activities = [
+  {
+    label: "Product sales",
+    amount: "+ Rp 850.000",
+    time: "Today, 10:42 AM",
+  },
+  {
+    label: "New transaction",
+    amount: "+ Rp 425.000",
+    time: "Today, 09:18 AM",
+  },
+  {
+    label: "Inventory update",
+    amount: "12 products",
+    time: "Yesterday",
+  },
+];
+
+onMounted(async () => {
+  await nextTick();
+
+  if (
+    !previewRef.value ||
+    !glassFrameRef.value ||
+    !dashboardSurfaceRef.value ||
+    !glowRef.value
+  ) {
+    return;
+  }
+
+  gsap.registerPlugin(ScrollTrigger);
+
+  animationContext = gsap.context(() => {
+    matchMedia = gsap.matchMedia();
+
+    const preview = previewRef.value!;
+    const frame = glassFrameRef.value!;
+    const dashboard = dashboardSurfaceRef.value!;
+    const glow = glowRef.value!;
+
+    const metricCards = gsap.utils.toArray<HTMLElement>(
+      ".preview-metric",
+      preview,
+    );
+
+    const chartBarsElements = gsap.utils.toArray<HTMLElement>(
+      ".preview-chart-bar",
+      preview,
+    );
+
+    const activityItems = gsap.utils.toArray<HTMLElement>(
+      ".preview-activity",
+      preview,
+    );
+
+    const insight = preview.querySelector<HTMLElement>(
+      ".preview-insight",
+    );
+
+    const topbar = preview.querySelector<HTMLElement>(
+      ".preview-topbar",
+    );
+
+    // DESKTOP: Premium pinned showcase.
+    matchMedia.add(
+      "(min-width: 1024px) and (prefers-reduced-motion: no-preference)",
+      () => {
+        // Initial perspective state.
+        gsap.set(frame, {
+          transformPerspective: 1400,
+          transformOrigin: "center center",
+          y: 55,
+          scale: 0.93,
+          rotateX: 8,
+        });
+
+        gsap.set(dashboard, {
+          autoAlpha: 0,
+          y: 65,
+          rotateX: -5,
+          transformOrigin: "center top",
+        });
+
+        gsap.set(metricCards, {
+          autoAlpha: 0,
+          y: 24,
+        });
+
+        gsap.set(chartBarsElements, {
+          scaleY: 0.15,
+          transformOrigin: "bottom center",
+        });
+
+        gsap.set(activityItems, {
+          autoAlpha: 0,
+          x: 20,
+        });
+
+        if (insight) {
+          gsap.set(insight, {
+            autoAlpha: 0,
+            y: 20,
+          });
+        }
+
+        gsap.set(glow, {
+          opacity: 0.2,
+          scale: 0.8,
+        });
+
+        const timeline = gsap.timeline({
+          defaults: {
+            ease: "none",
+          },
+          scrollTrigger: {
+            trigger: preview,
+            start: "top 15%",
+            end: "+=150%",
+            scrub: 1,
+            pin: true,
+            pinSpacing: true,
+            anticipatePin: 1,
+            invalidateOnRefresh: true,
+          },
+        });
+
+        // Phase 1: Dashboard cinematic entrance.
+        timeline.to(
+          frame,
+          {
+            y: 0,
+            scale: 1,
+            rotateX: 0,
+            duration: 1.2,
+          },
+          0,
+        );
+
+        timeline.to(
+          dashboard,
+          {
+            autoAlpha: 1,
+            y: 0,
+            rotateX: 0,
+            duration: 1,
+          },
+          0.1,
+        );
+
+        timeline.to(
+          glow,
+          {
+            opacity: 0.9,
+            scale: 1.15,
+            duration: 1.4,
+          },
+          0,
+        );
+
+        // Phase 2: Dashboard elements reveal progressively.
+        timeline.to(
+          metricCards,
+          {
+            autoAlpha: 1,
+            y: 0,
+            stagger: 0.12,
+            duration: 0.7,
+          },
+          0.65,
+        );
+
+        timeline.to(
+          chartBarsElements,
+          {
+            scaleY: 1,
+            stagger: 0.045,
+            duration: 0.9,
+          },
+          0.95,
+        );
+
+        timeline.to(
+          activityItems,
+          {
+            autoAlpha: 1,
+            x: 0,
+            stagger: 0.12,
+            duration: 0.7,
+          },
+          1.1,
+        );
+
+        if (insight) {
+          timeline.to(
+            insight,
+            {
+              autoAlpha: 1,
+              y: 0,
+              duration: 0.65,
+            },
+            1.45,
+          );
+        }
+
+        // Phase 3: Subtle floating depth while scrolling.
+        timeline.to(
+          frame,
+          {
+            scale: 1.025,
+            y: -10,
+            rotateY: -1.5,
+            duration: 1,
+          },
+          1.9,
+        );
+
+        timeline.to(
+          glow,
+          {
+            opacity: 1,
+            scale: 1.3,
+            duration: 1,
+          },
+          1.9,
+        );
+
+        // Slight highlight movement on the dashboard header.
+        if (topbar) {
+          timeline.to(
+            topbar,
+            {
+              borderColor: "rgba(22, 166, 224, 0.22)",
+              duration: 0.6,
+            },
+            2.1,
+          );
+        }
+
+        return () => {
+          timeline.scrollTrigger?.kill();
+          timeline.kill();
+        };
+      },
+    );
+
+    // TABLET / MOBILE: Reveal animation without pinning.
+    matchMedia.add(
+      "(max-width: 1023px) and (prefers-reduced-motion: no-preference)",
+      () => {
+        gsap.set(frame, {
+          y: 45,
+          scale: 0.95,
+        });
+
+        gsap.set(dashboard, {
+          autoAlpha: 0,
+          y: 45,
+        });
+
+        gsap.set(metricCards, {
+          autoAlpha: 0,
+          y: 18,
+        });
+
+        gsap.set(chartBarsElements, {
+          scaleY: 0.2,
+          transformOrigin: "bottom center",
+        });
+
+        gsap.set(activityItems, {
+          autoAlpha: 0,
+          x: 12,
+        });
+
+        if (insight) {
+          gsap.set(insight, {
+            autoAlpha: 0,
+            y: 15,
+          });
+        }
+
+        const timeline = gsap.timeline({
+          scrollTrigger: {
+            trigger: preview,
+            start: "top 80%",
+            end: "top 25%",
+            scrub: 0.8,
+            invalidateOnRefresh: true,
+          },
+        });
+
+        timeline.to(
+          frame,
+          {
+            y: 0,
+            scale: 1,
+            duration: 1,
+          },
+          0,
+        );
+
+        timeline.to(
+          dashboard,
+          {
+            autoAlpha: 1,
+            y: 0,
+            duration: 0.9,
+          },
+          0,
+        );
+
+        timeline.to(
+          glow,
+          {
+            opacity: 0.8,
+            scale: 1.1,
+            duration: 1,
+          },
+          0,
+        );
+
+        timeline.to(
+          metricCards,
+          {
+            autoAlpha: 1,
+            y: 0,
+            stagger: 0.1,
+            duration: 0.7,
+          },
+          0.5,
+        );
+
+        timeline.to(
+          chartBarsElements,
+          {
+            scaleY: 1,
+            stagger: 0.04,
+            duration: 0.8,
+          },
+          0.8,
+        );
+
+        timeline.to(
+          activityItems,
+          {
+            autoAlpha: 1,
+            x: 0,
+            stagger: 0.1,
+            duration: 0.6,
+          },
+          1,
+        );
+
+        if (insight) {
+          timeline.to(
+            insight,
+            {
+              autoAlpha: 1,
+              y: 0,
+              duration: 0.6,
+            },
+            1.25,
+          );
+        }
+
+        return () => {
+          timeline.scrollTrigger?.kill();
+          timeline.kill();
+        };
+      },
+    );
+
+    // Reduced motion: render everything in its final state.
+    matchMedia.add("(prefers-reduced-motion: reduce)", () => {
+      gsap.set(
+        [frame, dashboard, ...metricCards, ...activityItems],
+        {
+          clearProps: "all",
+        },
+      );
+
+      gsap.set(chartBarsElements, {
+        scaleY: 1,
+      });
+
+      if (insight) {
+        gsap.set(insight, {
+          clearProps: "all",
+        });
+      }
+
+      gsap.set(glow, {
+        opacity: 0.7,
+        scale: 1,
+      });
+    });
+  }, previewRef.value);
+
+  requestAnimationFrame(() => {
+    ScrollTrigger.refresh();
+  });
+});
+
+onBeforeUnmount(() => {
+  matchMedia?.revert();
+  animationContext?.revert();
+});
 </script>
 
 <template>
-  <section class="relative isolate overflow-hidden">
-    <!-- Background Decoration -->
+  <section class="relative isolate overflow-x-clip bg-white">
+    <!-- Hero Background -->
     <div
-      class="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_top_right,rgba(22,166,224,0.13),transparent_55%)]"
-    />
+      class="pointer-events-none absolute inset-x-0 top-0 -z-20 h-[900px] overflow-hidden"
+    >
+      <div
+        class="absolute inset-0 bg-gradient-to-b from-[#75C9F5] via-[#C5E9FA] to-white"
+      />
+
+      <div
+        class="absolute -left-32 top-28 size-[420px] rounded-full bg-white/40 blur-[100px]"
+      />
+
+      <div
+        class="absolute -right-32 top-16 size-[460px] rounded-full bg-brand-cyan/20 blur-[110px]"
+      />
+
+      <div
+        class="absolute left-1/2 top-52 h-64 w-[700px] -translate-x-1/2 rounded-full bg-white/30 blur-[100px]"
+      />
+
+      <div
+        class="absolute left-[8%] top-24 h-20 w-64 rounded-full bg-white/30 blur-3xl"
+      />
+
+      <div
+        class="absolute right-[10%] top-36 h-24 w-72 rounded-full bg-white/30 blur-3xl"
+      />
+
+      <div
+        class="absolute left-[42%] top-10 h-16 w-48 rounded-full bg-white/25 blur-3xl"
+      />
+
+      <div
+        class="absolute inset-x-0 bottom-0 h-[420px] bg-gradient-to-b from-transparent via-white/75 to-white"
+      />
+    </div>
 
     <div
-      class="mx-auto grid min-h-170 max-w-7xl items-center gap-16 px-6 py-20 lg:grid-cols-2 lg:gap-12 lg:px-8 lg:py-24"
+      class="relative mx-auto max-w-7xl px-5 pb-16 pt-16 sm:px-6 sm:pt-20 lg:px-8 lg:pt-24"
     >
-      <!-- Hero Content -->
-      <div class="relative z-10 max-w-2xl">
+      <!-- Hero Heading -->
+      <div class="mx-auto max-w-4xl text-center">
         <Badge
           variant="outline"
-          class="mb-7 gap-2 border-brand-cyan/20 bg-brand-cyan/10 px-4 py-2 text-xs font-semibold tracking-wide text-brand-blue"
+          class="gap-2 rounded-full border-white/60 bg-white/35 px-4 py-2 text-[10px] font-bold tracking-[0.16em] text-brand-navy shadow-sm backdrop-blur-md sm:text-xs"
         >
           <span class="relative flex size-2">
             <span
               class="absolute inline-flex size-full animate-ping rounded-full bg-brand-cyan opacity-50"
             />
-            <span class="relative inline-flex size-2 rounded-full bg-brand-cyan" />
+            <span
+              class="relative inline-flex size-2 rounded-full bg-brand-cyan"
+            />
           </span>
+
           SMARTER BUSINESS MANAGEMENT
         </Badge>
 
         <h1
-          class="text-4xl font-extrabold leading-[1.12] tracking-tight text-brand-navy sm:text-5xl lg:text-6xl"
+          class="mt-7 text-4xl font-extrabold leading-[1.12] tracking-tight text-brand-navy sm:text-5xl lg:text-6xl"
         >
-          Run Your Business.
-          <span class="mt-2 block text-brand-blue">
-            Grow With Intelligence.
+          Manage Your Business
+
+          <span class="block text-brand-blue">
+            Smarter — Not Harder.
           </span>
         </h1>
 
-        <p class="mt-7 max-w-xl text-base leading-8 text-slate-600 sm:text-lg">
-          Manage sales, track inventory, monitor finances, and discover
-          smarter business opportunities with the power of AI.
+        <p
+          class="mx-auto mt-5 max-w-2xl text-sm leading-7 text-slate-700/80 sm:text-base sm:leading-8"
+        >
+          Manage daily operations, understand your business performance, and
+          discover better opportunities with SENVARA's intelligent business
+          management platform.
         </p>
 
-        <!-- Call To Action -->
-        <div class="mt-9 flex flex-col gap-4 sm:flex-row">
+        <!-- Hero Actions -->
+        <div
+          class="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row"
+        >
           <Button
             as-child
             size="lg"
-            class="h-auto gap-2 bg-brand-blue px-7 py-3.5 text-sm font-semibold text-white shadow-lg shadow-brand-blue/20 transition-all duration-200 hover:-translate-y-0.5 hover:bg-brand-navy hover:shadow-xl"
+            class="h-11 gap-2 rounded-lg bg-brand-navy px-6 text-sm font-semibold text-white shadow-lg shadow-brand-navy/15 transition-all duration-200 hover:-translate-y-0.5 hover:bg-brand-blue hover:shadow-xl"
           >
             <RouterLink to="/register">
-              Start Managing Your Business
+              Get Started Free
               <ArrowRight class="size-4" />
             </RouterLink>
           </Button>
@@ -85,7 +568,7 @@ const metrics = [
             as-child
             variant="outline"
             size="lg"
-            class="h-auto border-border bg-white px-7 py-3.5 text-sm font-semibold text-brand-navy transition-colors hover:border-brand-blue hover:bg-brand-ice"
+            class="h-11 rounded-lg border-white/80 bg-white/60 px-6 text-sm font-semibold text-brand-navy shadow-sm backdrop-blur-md transition-all hover:border-white hover:bg-white"
           >
             <a href="#features">
               Explore Features
@@ -94,164 +577,387 @@ const metrics = [
         </div>
 
         <!-- Supporting Points -->
-        <div class="mt-10 flex flex-wrap items-center gap-x-7 gap-y-3 text-sm text-slate-500">
-          <span class="inline-flex items-center gap-2">
-            <span class="font-bold text-success">✓</span>
-            All-in-one business platform
-          </span>
-
-          <span class="inline-flex items-center gap-2">
-            <span class="font-bold text-success">✓</span>
-            AI-powered insights
-          </span>
-        </div>
+        <p class="mt-5 text-xs font-medium text-brand-navy/60">
+          Business Management
+          <span class="mx-2 text-brand-cyan">•</span>
+          AI-Powered Insights
+          <span class="mx-2 text-brand-cyan">•</span>
+          Built for Business Owners
+        </p>
       </div>
 
       <!-- Dashboard Preview -->
-      <div class="relative mx-auto w-full max-w-xl lg:ml-auto">
-        <!-- Glow -->
+      <div
+        ref="previewRef"
+        class="relative z-10 mx-auto mt-14 w-full max-w-6xl sm:mt-16 lg:mt-20"
+      >
+        <!-- Ambient Background Glow -->
         <div
-          class="pointer-events-none absolute -inset-8 -z-10 rounded-full bg-brand-cyan/15 blur-3xl"
+          ref="glowRef"
+          class="pointer-events-none absolute -inset-16 -z-10 scale-95 rounded-[4rem] bg-brand-cyan/20 opacity-60 blur-[90px]"
         />
 
-        <Card
-          class="overflow-hidden rounded-2xl border-slate-200/80 bg-white py-0 shadow-2xl shadow-brand-navy/10"
+        <div
+          class="pointer-events-none absolute -inset-x-12 -bottom-[60px] -z-10 h-64 rounded-full bg-brand-blue/10 blur-[90px]"
+        />
+
+        <!-- Outer Glass Container -->
+        <div
+          ref="glassFrameRef"
+          class="relative rounded-[30px] border border-white/70 bg-white/30 p-2.5 shadow-[0_35px_100px_-20px_rgba(23,43,103,0.30),0_12px_35px_-12px_rgba(22,166,224,0.18)] backdrop-blur-xl will-change-transform sm:rounded-[36px] sm:p-3.5 lg:p-4"
         >
-          <!-- Dashboard Header -->
-          <CardHeader class="flex flex-row items-center justify-between gap-3 border-b border-border px-5 py-4">
-            <div class="space-y-1">
-              <p class="text-[11px] font-semibold tracking-wider text-slate-400">
-                BUSINESS OVERVIEW
-              </p>
-              <CardTitle class="text-sm font-bold text-brand-navy">
-                Your Business Dashboard
-              </CardTitle>
+          <!-- Glass Highlight -->
+          <div
+            class="pointer-events-none absolute inset-0 rounded-[inherit] bg-gradient-to-br from-white/65 via-white/10 to-white/25"
+          />
+
+          <!-- Inner Glass Border -->
+          <div
+            class="pointer-events-none absolute inset-[1px] rounded-[inherit] border border-white/50"
+          />
+
+          <!-- Dashboard Surface -->
+          <div
+            ref="dashboardSurfaceRef"
+            class="relative overflow-hidden rounded-[20px] border border-white/90 bg-white/95 shadow-[0_15px_45px_-20px_rgba(23,43,103,0.18)] will-change-transform sm:rounded-[25px]"
+          >
+            <!-- Dashboard Topbar -->
+            <div
+              class="preview-topbar flex items-center justify-between border-b border-slate-100 px-4 py-3 sm:px-6 sm:py-4"
+            >
+              <div class="flex items-center gap-3">
+                <div
+                  class="flex size-8 items-center justify-center rounded-lg bg-brand-navy text-white"
+                >
+                  <Sparkles class="size-4" />
+                </div>
+
+                <div>
+                  <p class="text-xs font-bold text-brand-navy sm:text-sm">
+                    SENVARA
+                  </p>
+
+                  <p class="text-[9px] text-slate-400 sm:text-[10px]">
+                    Business Overview
+                  </p>
+                </div>
+              </div>
+
+              <div class="hidden items-center gap-5 sm:flex">
+                <span class="text-xs font-medium text-slate-400">
+                  Dashboard
+                </span>
+
+                <span class="text-xs font-medium text-slate-400">
+                  Analytics
+                </span>
+
+                <span class="text-xs font-medium text-slate-400">
+                  Reports
+                </span>
+              </div>
+
+              <div class="flex items-center gap-2">
+                <span class="size-2 rounded-full bg-emerald-500" />
+
+                <span class="text-[10px] font-medium text-slate-500">
+                  Live Preview
+                </span>
+              </div>
             </div>
 
-            <Badge
-              variant="outline"
-              class="shrink-0 border-brand-cyan/20 bg-brand-cyan/10 text-[11px] font-semibold text-brand-blue"
+            <!-- Dashboard Layout -->
+            <div
+              class="grid min-h-[340px] grid-cols-1 sm:grid-cols-[150px_1fr] lg:grid-cols-[190px_1fr]"
             >
-              Preview
-            </Badge>
-          </CardHeader>
-
-          <CardContent class="p-5">
-            <!-- Metrics -->
-            <div class="grid grid-cols-2 gap-3">
-              <Card
-                v-for="metric in metrics"
-                :key="metric.label"
-                class="rounded-xl border-slate-100 bg-brand-ice/70 py-0 shadow-none"
+              <!-- Sidebar -->
+              <aside
+                class="hidden border-r border-slate-100 bg-slate-50/70 p-4 sm:block"
               >
-                <CardContent class="p-4">
-                  <p class="text-xs font-medium text-slate-500">
-                    {{ metric.label }}
-                  </p>
+                <p
+                  class="mb-4 px-2 text-[9px] font-bold tracking-[0.14em] text-slate-400"
+                >
+                  WORKSPACE
+                </p>
 
-                  <p class="mt-3 text-xl font-bold tracking-tight text-brand-navy sm:text-2xl">
-                    {{ metric.value }}
-                  </p>
-
-                  <div class="mt-2 flex items-center gap-1.5">
-                    <component
-                      :is="metric.icon"
-                      class="size-3.5"
-                      :class="metric.color"
-                    />
-                    <span class="text-[11px] font-medium text-slate-500">
-                      {{ metric.description }}
+                <div class="space-y-1.5">
+                  <div
+                    class="flex items-center gap-2 rounded-lg bg-brand-blue px-3 py-2.5 text-white"
+                  >
+                    <TrendingUp class="size-3.5" />
+                    <span class="text-[10px] font-semibold">
+                      Dashboard
                     </span>
                   </div>
-                </CardContent>
-              </Card>
-            </div>
 
-            <!-- Sales Chart -->
-            <Card class="mt-5 rounded-xl border-slate-100 py-0 shadow-none">
-              <CardContent class="p-4">
-                <div class="flex items-center justify-between">
+                  <div
+                    class="flex items-center gap-2 rounded-lg px-3 py-2.5 text-slate-500"
+                  >
+                    <Package class="size-3.5" />
+                    <span class="text-[10px] font-medium">
+                      Products
+                    </span>
+                  </div>
+
+                  <div
+                    class="flex items-center gap-2 rounded-lg px-3 py-2.5 text-slate-500"
+                  >
+                    <ShoppingCart class="size-3.5" />
+                    <span class="text-[10px] font-medium">
+                      Transactions
+                    </span>
+                  </div>
+
+                  <div
+                    class="flex items-center gap-2 rounded-lg px-3 py-2.5 text-slate-500"
+                  >
+                    <Wallet class="size-3.5" />
+                    <span class="text-[10px] font-medium">
+                      Expenses
+                    </span>
+                  </div>
+                </div>
+
+                <div class="mt-9 border-t border-slate-200 pt-4">
+                  <p
+                    class="px-2 text-[9px] font-bold tracking-[0.14em] text-slate-400"
+                  >
+                    ASSISTANT
+                  </p>
+
+                  <div
+                    class="mt-3 flex items-center gap-2 rounded-lg px-2 py-2 text-brand-blue"
+                  >
+                    <Sparkles class="size-3.5" />
+                    <span class="text-[10px] font-medium">
+                      SENVARA AI
+                    </span>
+                  </div>
+                </div>
+              </aside>
+
+              <!-- Main Content -->
+              <div class="min-w-0 p-4 sm:p-5 lg:p-7">
+                <!-- Heading -->
+                <div class="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <p class="text-sm font-bold text-brand-navy">
-                      Sales Performance
+                    <p class="text-[10px] font-medium text-slate-400">
+                      OVERVIEW
                     </p>
-                    <p class="mt-1 text-xs text-slate-400">
-                      Business activity overview
+
+                    <h2
+                      class="mt-1 text-base font-bold text-brand-navy sm:text-lg"
+                    >
+                      Welcome back, Business Owner
+                    </h2>
+
+                    <p class="mt-1 text-[10px] text-slate-400 sm:text-xs">
+                      Here's what's happening with your business.
                     </p>
                   </div>
 
                   <Badge
                     variant="outline"
-                    class="border-transparent bg-brand-cyan/10 text-xs font-semibold text-brand-blue"
+                    class="border-brand-cyan/20 bg-brand-cyan/5 text-[10px] font-semibold text-brand-blue"
                   >
                     This Month
                   </Badge>
                 </div>
 
-                <!-- Chart Bars -->
-                <div class="relative mt-7 flex h-36 items-end gap-3">
-                  <div class="absolute inset-x-0 top-0 flex h-full flex-col justify-between">
-                    <div class="border-t border-dashed border-slate-200" />
-                    <div class="border-t border-dashed border-slate-200" />
-                    <div class="border-t border-dashed border-slate-200" />
-                    <div class="border-t border-dashed border-slate-200" />
-                  </div>
+                <!-- Metrics -->
+                <div class="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-3">
+                  <Card
+                    v-for="metric in metrics"
+                    :key="metric.label"
+                    class="preview-metric rounded-xl border-slate-100 bg-white py-0 shadow-sm"
+                    :class="
+                      metric.label === 'Total Sales' ? 'hidden lg:block' : ''
+                    "
+                  >
+                    <CardContent class="p-3 sm:p-4">
+                      <div class="flex items-center justify-between gap-2">
+                        <p
+                          class="text-[10px] font-medium text-slate-400 sm:text-xs"
+                        >
+                          {{ metric.label }}
+                        </p>
 
-                  <div class="relative flex h-full flex-1 items-end gap-3">
-                    <div class="h-[35%] flex-1 rounded-t-md bg-brand-cyan/30" />
-                    <div class="h-[55%] flex-1 rounded-t-md bg-brand-cyan/40" />
-                    <div class="h-[45%] flex-1 rounded-t-md bg-brand-cyan/50" />
-                    <div class="h-[75%] flex-1 rounded-t-md bg-brand-blue/70" />
-                    <div class="h-[60%] flex-1 rounded-t-md bg-brand-cyan/60" />
-                    <div class="h-[90%] flex-1 rounded-t-md bg-brand-blue" />
-                    <div class="h-[70%] flex-1 rounded-t-md bg-brand-cyan/70" />
-                  </div>
+                        <component
+                          :is="metric.icon"
+                          class="size-3.5 shrink-0"
+                          :class="metric.color"
+                        />
+                      </div>
+
+                      <p
+                        class="mt-3 text-lg font-bold tracking-tight text-brand-navy sm:text-2xl"
+                      >
+                        {{ metric.value }}
+                      </p>
+
+                      <div class="mt-2 flex items-center gap-1">
+                        <ArrowUpRight class="size-3 text-emerald-600" />
+
+                        <span class="text-[9px] font-semibold text-emerald-600">
+                          {{ metric.change }}
+                        </span>
+                      </div>
+                    </CardContent>
+                  </Card>
                 </div>
 
-                <div class="mt-3 flex justify-between text-[10px] text-slate-400">
-                  <span>Week 1</span>
-                  <span>Week 2</span>
-                  <span>Week 3</span>
-                  <span>Week 4</span>
-                </div>
-              </CardContent>
-            </Card>
-          </CardContent>
+                <!-- Charts and Activity -->
+                <div class="mt-4 grid gap-4 lg:grid-cols-[1.6fr_1fr]">
+                  <!-- Sales Chart -->
+                  <Card class="rounded-xl border-slate-100 py-0 shadow-sm">
+                    <CardHeader
+                      class="flex flex-row items-center justify-between px-4 pb-0 pt-4"
+                    >
+                      <div>
+                        <CardTitle
+                          class="text-xs font-bold text-brand-navy sm:text-sm"
+                        >
+                          Sales Performance
+                        </CardTitle>
 
-          <!-- AI Insight -->
-          <CardFooter class="mx-5 mb-5 flex flex-col items-stretch rounded-xl border border-brand-cyan/20 bg-brand-cyan/5 p-4">
-            <div class="flex items-center gap-2">
-              <div class="flex size-7 items-center justify-center rounded-lg bg-brand-cyan/10">
-                <Sparkles class="size-4 text-brand-blue" />
+                        <p class="mt-1 text-[9px] text-slate-400">
+                          Revenue overview
+                        </p>
+                      </div>
+
+                      <Badge
+                        variant="outline"
+                        class="border-transparent bg-brand-ice text-[9px] text-brand-blue"
+                      >
+                        Monthly
+                      </Badge>
+                    </CardHeader>
+
+                    <CardContent class="px-4 pb-4 pt-5">
+                      <div class="flex h-28 items-end gap-2 sm:h-36 sm:gap-3">
+                        <div
+                          v-for="(height, index) in chartBars"
+                          :key="index"
+                          class="preview-chart-bar relative flex-1 rounded-t-sm transition-colors duration-300"
+                          :class="
+                            index === 7
+                              ? 'bg-brand-blue'
+                              : 'bg-brand-cyan/35 hover:bg-brand-cyan/70'
+                          "
+                          :style="{ height: `${height}%` }"
+                        />
+                      </div>
+
+                      <div
+                        class="mt-3 flex justify-between text-[8px] text-slate-400 sm:text-[9px]"
+                      >
+                        <span>Week 1</span>
+                        <span>Week 2</span>
+                        <span>Week 3</span>
+                        <span>Week 4</span>
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  <!-- Recent Activity -->
+                  <Card class="rounded-xl border-slate-100 py-0 shadow-sm">
+                    <CardHeader class="px-4 pb-2 pt-4">
+                      <CardTitle
+                        class="text-xs font-bold text-brand-navy sm:text-sm"
+                      >
+                        Recent Activity
+                      </CardTitle>
+
+                      <p class="text-[9px] text-slate-400">
+                        Latest business updates
+                      </p>
+                    </CardHeader>
+
+                    <CardContent class="px-4 pb-4">
+                      <div
+                        v-for="(activity, index) in activities"
+                        :key="activity.label"
+                        class="preview-activity flex items-start justify-between gap-2 py-3"
+                        :class="
+                          index !== activities.length - 1
+                            ? 'border-b border-slate-100'
+                            : ''
+                        "
+                      >
+                        <div class="min-w-0">
+                          <p class="text-[10px] font-semibold text-slate-700">
+                            {{ activity.label }}
+                          </p>
+
+                          <p class="mt-1 text-[9px] text-slate-400">
+                            {{ activity.time }}
+                          </p>
+                        </div>
+
+                        <span
+                          class="shrink-0 text-[9px] font-bold text-emerald-600"
+                        >
+                          {{ activity.amount }}
+                        </span>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </div>
+
+                <!-- AI Insight -->
+                <div
+                  class="preview-insight mt-4 flex items-start gap-3 rounded-xl border border-brand-cyan/20 bg-brand-ice/70 p-3 sm:p-4"
+                >
+                  <div
+                    class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-brand-blue shadow-sm"
+                  >
+                    <Sparkles class="size-4" />
+                  </div>
+
+                  <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <p
+                        class="text-[10px] font-bold text-brand-navy sm:text-xs"
+                      >
+                        SENVARA AI Insights
+                      </p>
+
+                      <Badge
+                        class="h-4 border-0 bg-brand-cyan/10 px-1.5 text-[8px] text-brand-blue"
+                      >
+                        AI POWERED
+                      </Badge>
+                    </div>
+
+                    <p
+                      class="mt-1 text-[9px] leading-5 text-slate-500 sm:text-[10px]"
+                    >
+                      Get a clearer understanding of your business performance
+                      and discover opportunities through your recorded data.
+                    </p>
+                  </div>
+                </div>
               </div>
-
-              <p class="text-sm font-bold text-brand-navy">
-                AI Business Insights
-              </p>
-
-              <Badge
-                variant="outline"
-                class="ml-auto border-brand-cyan/20 bg-brand-cyan/10 text-[10px] font-semibold text-brand-blue"
-              >
-                AI Powered
-              </Badge>
             </div>
 
-            <p class="mt-2 text-xs leading-6 text-slate-600">
-              Understand your business performance and make more informed
-              decisions with AI-powered insights.
-            </p>
-          </CardFooter>
-        </Card>
+            <!-- Dashboard Bottom Fade -->
+            <div
+              class="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-28 rounded-b-[20px] bg-gradient-to-b from-transparent via-white/60 to-white/95 sm:h-36 sm:rounded-b-[25px]"
+            />
+          </div>
+        </div>
 
-        <!-- Decorative Accent -->
+        <!-- Outer Glass Shadow Fade -->
         <div
-          class="pointer-events-none absolute -right-4 top-16 -z-10 size-24 rounded-2xl border border-brand-cyan/20 bg-brand-cyan/5"
+          class="pointer-events-none absolute -inset-x-4 -bottom-16 -z-10 h-48 rounded-[50%] bg-brand-cyan/10 blur-[70px]"
         />
+      </div>
 
-        <div
-          class="pointer-events-none absolute -bottom-5 -left-5 -z-10 size-20 rounded-full bg-brand-red/10 blur-2xl"
-        />
+      <!-- Bottom Supporting Text -->
+      <div class="relative mt-10 text-center">
+        <p class="text-xs font-medium text-slate-400">
+          Everything your business needs, in one place.
+        </p>
       </div>
     </div>
   </section>

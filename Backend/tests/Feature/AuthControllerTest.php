@@ -4,8 +4,10 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 use Tymon\JWTAuth\Facades\JWTAuth;
 
@@ -80,6 +82,7 @@ class AuthControllerTest extends TestCase
             ->assertJsonMissingPath('user');
 
         $this->assertDatabaseCount('users', 1);
+
         $this->assertDatabaseHas('users', [
             'email' => 'owner@example.com',
             'name' => 'Original Owner',
@@ -246,5 +249,207 @@ class AuthControllerTest extends TestCase
         ]);
 
         $response->assertStatus(429);
+    }
+
+    public function test_inactive_account_cannot_validate_existing_profile_token(): void
+    {
+        $user = User::factory()->create();
+
+        $user->forceFill([
+            'status' => User::STATUS_INACTIVE,
+        ])->save();
+
+        $token = JWTAuth::fromUser($user);
+
+        $response = $this->withToken($token)
+            ->getJson('/api/auth/profile');
+
+        $response->assertUnauthorized()
+            ->assertJsonPath('status', 'error')
+            ->assertJsonPath('message', 'Account is inactive.')
+            ->assertJsonPath('code', 'ACCOUNT_INACTIVE');
+    }
+
+    public function test_authenticated_user_can_update_profile_name(): void
+    {
+        $user = User::factory()->create([
+            'name' => 'Old Name',
+            'email' => 'owner@example.com',
+        ]);
+
+        $token = JWTAuth::fromUser($user);
+
+        $response = $this->withToken($token)
+            ->putJson('/api/auth/profile', [
+                'name' => 'Updated Name',
+            ]);
+
+        $response->assertOk()
+            ->assertJsonPath('status', 'success')
+            ->assertJsonPath('user.name', 'Updated Name')
+            ->assertJsonPath('user.email', 'owner@example.com')
+            ->assertJsonPath('user.role', User::ROLE_BUSINESS_OWNER)
+            ->assertJsonPath('user.profile_photo_url', null)
+            ->assertJsonStructure([
+                'user' => [
+                    'id',
+                    'name',
+                    'email',
+                    'role',
+                    'profile_photo_url',
+                    'created_at',
+                ],
+            ]);
+
+        $this->assertDatabaseHas('users', [
+            'id' => $user->id,
+            'name' => 'Updated Name',
+            'email' => 'owner@example.com',
+        ]);
+    }
+
+    public function test_authenticated_user_can_upload_profile_photo(): void
+    {
+        Storage::fake('public');
+
+        $user = User::factory()->create();
+
+        $token = JWTAuth::fromUser($user);
+
+        $response = $this->withToken($token)
+            ->put('/api/auth/profile', [
+                'profile_photo' => UploadedFile::fake()->image('avatar.jpg'),
+            ]);
+
+        $response->assertOk()
+            ->assertJsonPath('status', 'success')
+            ->assertJsonPath('user.name', $user->name);
+
+        $user->refresh();
+
+        $this->assertNotNull($user->profile_photo_path);
+
+        $this->assertTrue(
+            Storage::disk('public')->exists($user->profile_photo_path)
+        );
+
+        $this->assertNotNull(
+            $response->json('user.profile_photo_url')
+        );
+    }
+
+    public function test_profile_photo_upload_rejects_files_larger_than_two_megabytes(): void
+    {
+        Storage::fake('public');
+
+        $user = User::factory()->create();
+
+        $token = JWTAuth::fromUser($user);
+
+        $response = $this->withToken($token)
+            ->put('/api/auth/profile', [
+                'profile_photo' => UploadedFile::fake()
+                    ->image('large-avatar.jpg')
+                    ->size(2049),
+            ]);
+
+        $response->assertUnprocessable()
+            ->assertJsonValidationErrors(['profile_photo']);
+
+        $user->refresh();
+
+        $this->assertNull($user->profile_photo_path);
+
+        $this->assertSame(
+            [],
+            Storage::disk('public')->allFiles('profile-photos')
+        );
+    }
+
+    public function test_profile_photo_upload_rejects_unsupported_formats(): void
+    {
+        Storage::fake('public');
+
+        $user = User::factory()->create();
+
+        $token = JWTAuth::fromUser($user);
+
+        $response = $this->withToken($token)
+            ->put('/api/auth/profile', [
+                'profile_photo' => UploadedFile::fake()
+                    ->create('avatar.gif', 100, 'image/gif'),
+            ]);
+
+        $response->assertUnprocessable()
+            ->assertJsonValidationErrors(['profile_photo']);
+
+        $user->refresh();
+
+        $this->assertNull($user->profile_photo_path);
+    }
+
+    public function test_authenticated_user_can_remove_profile_photo(): void
+    {
+        Storage::fake('public');
+
+        $photoPath = 'profile-photos/old-avatar.jpg';
+
+        Storage::disk('public')->put($photoPath, 'fake-image-content');
+
+        $user = User::factory()->create([
+            'profile_photo_path' => $photoPath,
+        ]);
+
+        $token = JWTAuth::fromUser($user);
+
+        $response = $this->withToken($token)
+            ->deleteJson('/api/auth/profile/photo');
+
+        $response->assertOk()
+            ->assertJsonPath('status', 'success')
+            ->assertJsonPath('user.profile_photo_url', null);
+
+        $user->refresh();
+
+        $this->assertNull($user->profile_photo_path);
+
+        $this->assertFalse(
+            Storage::disk('public')->exists($photoPath)
+        );
+    }
+
+    public function test_user_can_only_update_their_own_profile(): void
+    {
+        $firstUser = User::factory()->create([
+            'name' => 'First Owner',
+            'email' => 'first@example.com',
+        ]);
+
+        $secondUser = User::factory()->create([
+            'name' => 'Second Owner',
+            'email' => 'second@example.com',
+        ]);
+
+        $token = JWTAuth::fromUser($firstUser);
+
+        $response = $this->withToken($token)
+            ->putJson('/api/auth/profile', [
+                'name' => 'Updated First Owner',
+            ]);
+
+        $response->assertOk()
+            ->assertJsonPath('user.id', $firstUser->id)
+            ->assertJsonPath('user.name', 'Updated First Owner');
+
+        $this->assertDatabaseHas('users', [
+            'id' => $firstUser->id,
+            'name' => 'Updated First Owner',
+        ]);
+
+        $this->assertDatabaseHas('users', [
+            'id' => $secondUser->id,
+            'name' => 'Second Owner',
+            'email' => 'second@example.com',
+        ]);
     }
 }

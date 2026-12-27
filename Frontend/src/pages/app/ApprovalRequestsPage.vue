@@ -1,253 +1,721 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import axios from 'axios'
-import { useRoute, useRouter } from 'vue-router'
-import { AlertCircle, ClipboardCheck, LoaderCircle, RefreshCw, SlidersHorizontal } from 'lucide-vue-next'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import {
+  AlertCircle,
+  Check,
+  LoaderCircle,
+  ShieldCheck,
+  X,
+  RefreshCw,
+  CheckCircle2,
+  XCircle,
+  ClipboardCheck,
+} from 'lucide-vue-next'
+
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { activeConfirmation } from '@/composables/useConfirm'
-import ApprovalRequestActions from '@/components/features/approval/ApprovalRequestActions.vue'
-import { getApprovalRequest, getApprovalRequests } from '@/services/approvalRequests'
-import type { ApprovalActionType, ApprovalRequest, ApprovalRequestStatus } from '@/types/approval'
+import { useApprovalRequestSync } from '@/composables/useApprovalRequestSync'
+import { useConfirm } from '@/composables/useConfirm'
+import { useNotification } from '@/composables/useNotification'
+import {
+  approveApprovalRequest,
+  getApprovalRequest,
+  rejectApprovalRequest,
+} from '@/services/approvalRequests'
+import type { ApprovalRequest } from '@/types/approval'
 
-const requests = ref<ApprovalRequest[]>([])
-const statusFilter = ref<ApprovalRequestStatus | ''>('')
-const actionFilter = ref<ApprovalActionType | ''>('')
-const page = ref(1)
-const lastPage = ref(1)
-const total = ref(0)
-const loading = ref(false)
-const errorMessage = ref('')
-const selected = ref<ApprovalRequest | null>(null)
-const detailsLoading = ref(false)
-const detailsError = ref('')
+const props = withDefaults(
+  defineProps<{
+    request?: ApprovalRequest
+    refreshOnMount?: boolean
+  }>(),
+  {
+    request: undefined,
+    refreshOnMount: false,
+  },
+)
+
+const emit = defineEmits<{
+  updated: [request: ApprovalRequest]
+  'decision-completed': []
+}>()
+
 const route = useRoute()
-const router = useRouter()
-const confirmationActive = computed(() => activeConfirmation.value !== null)
-let requestVersion = 0
 
-const hasFilters = computed(() => statusFilter.value !== '' || actionFilter.value !== '')
+const { confirm } = useConfirm()
+const notify = useNotification()
+const approvalSync = useApprovalRequestSync()
 
-function formatValue(request: ApprovalRequest, value: string) {
-  const number = Number(value)
-  if (!Number.isFinite(number)) return value
-  if (request.action_type === 'stock_adjustment') return `${new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(number)} units`
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'IDR', maximumFractionDigits: 2 }).format(number)
-}
+const current = ref<ApprovalRequest | null>(
+  props.request ? { ...props.request } : null,
+)
 
-function formatDate(value: string) {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' }).format(date)
-}
+const confirming = ref(false)
+const actionPending = ref<'approve' | 'reject' | null>(null)
+const loading = ref(false)
+const refreshing = ref(false)
+const errorMessage = ref('')
+const initialized = ref(false)
 
-function statusStyle(status: ApprovalRequestStatus) {
-  return {
-    pending: 'border-amber-200 bg-amber-50 text-amber-800',
-    approved: 'border-emerald-200 bg-emerald-50 text-emerald-800',
-    rejected: 'border-red-200 bg-red-50 text-red-800',
-  }[status]
-}
+// Prevent older requests from overwriting newer selections.
+let refreshVersion = 0
 
-function apiError(error: unknown) {
-  if (axios.isAxiosError(error)) {
-    if (error.response?.status === 401) return ''
-    if (error.response?.status === 429) return 'Too many requests. Wait a moment and try again.'
-    if (error.response?.status && error.response.status >= 500) return 'The server could not load approval requests. Please try again.'
-  }
-  return 'Unable to load approval requests. Check your connection and try again.'
-}
+const requestId = computed<number | null>(() => {
+  const propId = props.request?.id
 
-async function loadRequests() {
-  const version = ++requestVersion
-  loading.value = true
-  errorMessage.value = ''
-  try {
-    const result = await getApprovalRequests({
-      page: page.value,
-      per_page: 20,
-      status: statusFilter.value,
-      action_type: actionFilter.value,
-    })
-    if (version !== requestVersion) return
-    requests.value = result.data
-    page.value = result.current_page
-    lastPage.value = result.last_page
-    total.value = result.total
-  } catch (error) {
-    if (version !== requestVersion) return
-    errorMessage.value = apiError(error)
-    requests.value = []
-  } finally {
-    if (version === requestVersion) loading.value = false
-  }
-}
+  if (propId !== undefined && propId !== null) {
+    const parsedPropId = Number(propId)
 
-async function loadRequestDetails(id: number) {
-  selected.value = null
-  detailsLoading.value = true
-  detailsError.value = ''
-  try {
-    selected.value = await getApprovalRequest(id)
-  } catch (error) {
-    if (axios.isAxiosError(error) && error.response?.status === 404) {
-      detailsError.value = 'This approval request is unavailable or no longer exists.'
-    } else {
-      detailsError.value = apiError(error)
-    }
-  } finally {
-    detailsLoading.value = false
-  }
-}
-
-async function openDetails(request: ApprovalRequest) {
-  detailsError.value = ''
-  await router.replace({
-    path: '/app/approval-requests',
-    query: { ...route.query, request: String(request.id) },
-  })
-}
-
-async function handleDetailsOpenChange(open: boolean) {
-  if (open) return
-  if (confirmationActive.value) return
-  selected.value = null
-  detailsError.value = ''
-  if (route.query.request !== undefined) {
-    const query = { ...route.query }
-    delete query.request
-    await router.replace({ path: '/app/approval-requests', query })
-  }
-}
-
-function onRequestUpdated(updated: ApprovalRequest) {
-  const index = requests.value.findIndex(request => request.id === updated.id)
-  if (index >= 0) {
-    const matchesStatus = statusFilter.value === '' || statusFilter.value === updated.status
-    const matchesAction = actionFilter.value === '' || actionFilter.value === updated.action_type
-    if (matchesStatus && matchesAction) {
-      requests.value[index] = updated
-    } else {
-      requests.value.splice(index, 1)
-      total.value = Math.max(0, total.value - 1)
-      if (requests.value.length === 0 && page.value > 1) {
-        page.value -= 1
-        void loadRequests()
-      }
+    if (Number.isInteger(parsedPropId) && parsedPropId > 0) {
+      return parsedPropId
     }
   }
-  if (selected.value?.id === updated.id) selected.value = updated
-}
 
-function onDecisionCompleted() {
-  void loadRequests()
-}
+  const queryId = route.query.request
+  const parsedId = Number(
+    Array.isArray(queryId) ? queryId[0] : queryId,
+  )
 
-function clearFilters() {
-  statusFilter.value = ''
-  actionFilter.value = ''
-}
-
-function changePage(delta: number) {
-  const next = page.value + delta
-  if (next < 1 || next > lastPage.value || loading.value) return
-  page.value = next
-  void loadRequests()
-}
-
-watch([statusFilter, actionFilter], () => {
-  page.value = 1
-  void loadRequests()
+  return Number.isInteger(parsedId) && parsedId > 0
+    ? parsedId
+    : null
 })
-watch(() => route.query.request, value => {
-  if (value === undefined) {
-    detailsError.value = ''
+
+const statusConfig = {
+  pending: {
+    label: 'Pending',
+    class: 'border-amber-200 bg-amber-50 text-amber-700',
+    dot: 'bg-amber-500',
+  },
+  approved: {
+    label: 'Approved',
+    class: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+    dot: 'bg-emerald-500',
+  },
+  rejected: {
+    label: 'Rejected',
+    class: 'border-red-200 bg-red-50 text-red-700',
+    dot: 'bg-red-500',
+  },
+}
+
+const statusClass = computed(() => {
+  if (!current.value) {
+    return 'border-slate-200 bg-slate-50 text-slate-600'
+  }
+
+  return (
+    statusConfig[current.value.status]?.class ??
+    'border-slate-200 bg-slate-50 text-slate-600'
+  )
+})
+
+const statusLabel = computed(() => {
+  if (!current.value) return ''
+
+  return (
+    statusConfig[current.value.status]?.label ??
+    current.value.status
+  )
+})
+
+const actionLabel = computed(() => {
+  if (!current.value) return ''
+
+  return current.value.action_type === 'price_adjustment'
+    ? 'Price adjustment'
+    : 'Stock adjustment'
+})
+
+const nextActionText = computed(() => {
+  if (!current.value) return ''
+
+  return current.value.action_type === 'price_adjustment'
+    ? `${formatCurrency(current.value.current_value)} to ${formatCurrency(current.value.proposed_value)}`
+    : `${formatQuantity(current.value.current_value)} to ${formatQuantity(current.value.proposed_value)}`
+})
+
+function formatCurrency(value: string | number) {
+  const numeric = Number(value)
+
+  if (!Number.isFinite(numeric)) return String(value)
+
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'IDR',
+    maximumFractionDigits: 2,
+  }).format(numeric)
+}
+
+function formatQuantity(value: string | number) {
+  const numeric = Number(value)
+
+  return Number.isFinite(numeric)
+    ? `${new Intl.NumberFormat('en-US', {
+        maximumFractionDigits: 0,
+      }).format(numeric)} units`
+    : `${value} units`
+}
+
+function errorText(error: unknown) {
+  if (axios.isAxiosError(error)) {
+    const status = error.response?.status
+
+    if (status === 401) return ''
+
+    if (status === 403) {
+      return 'You do not have permission to decide this request.'
+    }
+
+    if (status === 409) {
+      return 'This request was already finalized or the product changed. The latest status has been refreshed.'
+    }
+
+    if (status === 422) {
+      return 'The request could not be validated. Review the details and refresh the request.'
+    }
+
+    if (status === 404) {
+      return 'This approval request is no longer available.'
+    }
+
+    if (status === 429) {
+      return 'Too many requests. Wait a moment and try again.'
+    }
+
+    if (status && status >= 500) {
+      return 'The server could not process this request. Please try again.'
+    }
+  }
+
+  return 'Unable to reach the server. Check your connection and try again.'
+}
+
+async function refresh() {
+  const id = requestId.value
+
+  if (!id || refreshing.value || loading.value) return
+
+  const version = ++refreshVersion
+
+  refreshing.value = true
+  errorMessage.value = ''
+
+  try {
+    const updated = await getApprovalRequest(id)
+
+    // Ignore responses belonging to an older selection.
+    if (
+      version !== refreshVersion ||
+      requestId.value !== id
+    ) {
+      return
+    }
+
+    current.value = updated
+
+    approvalSync.publish(updated)
+    emit('updated', updated)
+  } catch (error) {
+    if (version === refreshVersion) {
+      errorMessage.value = errorText(error)
+    }
+  } finally {
+    if (version === refreshVersion) {
+      refreshing.value = false
+      initialized.value = true
+    }
+  }
+}
+
+async function openConfirmation(action: 'approve' | 'reject') {
+  const selected = current.value
+
+  if (
+    !selected ||
+    loading.value ||
+    refreshing.value ||
+    confirming.value ||
+    selected.status !== 'pending'
+  ) {
     return
   }
-  const rawId = Array.isArray(value) ? value[0] : value
-  if (!rawId || !/^\d+$/.test(rawId) || !Number.isSafeInteger(Number(rawId)) || Number(rawId) < 1) {
-    selected.value = null
-    detailsError.value = 'This approval request link is invalid.'
+
+  errorMessage.value = ''
+  refreshing.value = true
+
+  let requestLoaded = false
+
+  try {
+    const updated = await getApprovalRequest(selected.id)
+
+    // Ensure the user is still viewing the same request.
+    if (current.value?.id !== selected.id) return
+
+    current.value = updated
+    requestLoaded = true
+
+    approvalSync.publish(updated)
+    emit('updated', updated)
+
+    if (updated.status !== 'pending') {
+      errorMessage.value = 'This request has already been finalized.'
+      return
+    }
+  } catch (error) {
+    errorMessage.value = errorText(error)
+  } finally {
+    refreshing.value = false
+  }
+
+  if (
+    !requestLoaded ||
+    !current.value ||
+    current.value.id !== selected.id ||
+    current.value.status !== 'pending' ||
+    errorMessage.value
+  ) {
     return
   }
-  void loadRequestDetails(Number(rawId))
-}, { immediate: true })
-onMounted(() => { void loadRequests() })
+
+  confirming.value = true
+
+  let confirmed = false
+
+  try {
+    confirmed = await confirm({
+      title: action === 'approve'
+        ? 'Approve this action?'
+        : 'Reject this request?',
+
+      description: action === 'approve'
+        ? 'Approval applies the exact proposed change to the product.'
+        : 'Rejecting this request leaves product data unchanged.',
+
+      confirmLabel: action === 'approve'
+        ? 'Confirm approval'
+        : 'Confirm rejection',
+
+      cancelLabel: 'Cancel',
+
+      variant: action === 'reject' ? 'destructive' : 'default',
+
+      summary: [
+        `Product: ${selected.product_name}`,
+        `Action: ${actionLabel.value}`,
+        `Change: ${nextActionText.value}`,
+        `Reason: ${selected.reason}`,
+      ].join(' · '),
+    })
+  } finally {
+    confirming.value = false
+  }
+
+  if (confirmed && current.value?.id === selected.id) {
+    await confirmAction(action)
+  }
+}
+
+async function confirmAction(action: 'approve' | 'reject') {
+  const selected = current.value
+
+  if (
+    !selected ||
+    loading.value ||
+    selected.status !== 'pending'
+  ) {
+    return
+  }
+
+  loading.value = true
+  actionPending.value = action
+  errorMessage.value = ''
+
+  const id = selected.id
+
+  try {
+    const updated = action === 'approve'
+      ? await approveApprovalRequest(id)
+      : await rejectApprovalRequest(id)
+
+    current.value = updated
+    approvalSync.publish(updated)
+
+    notify.success(
+      action === 'approve'
+        ? 'Approval recorded successfully.'
+        : 'Request rejected successfully.',
+    )
+
+    try {
+      const latest = await getApprovalRequest(id)
+
+      if (current.value?.id === id) {
+        current.value = latest
+        approvalSync.publish(latest)
+      }
+    } catch {
+      // Keep the authoritative response returned by the decision endpoint.
+    }
+
+    if (current.value?.id === id) {
+      emit('updated', current.value)
+    }
+
+    emit('decision-completed')
+  } catch (error) {
+    if (
+      !(axios.isAxiosError(error) && error.response?.status === 401)
+    ) {
+      notify.error(errorText(error))
+    }
+
+    try {
+      const latest = await getApprovalRequest(id)
+
+      if (current.value?.id === id) {
+        current.value = latest
+        approvalSync.publish(latest)
+        emit('updated', latest)
+      }
+    } catch {
+      // Keep the local request unchanged when refresh also fails.
+    }
+  } finally {
+    loading.value = false
+    actionPending.value = null
+  }
+}
+
+function replaceRequest(request: ApprovalRequest) {
+  if (!request?.id) return
+
+  current.value = { ...request }
+  errorMessage.value = ''
+  initialized.value = true
+
+  approvalSync.publish(request)
+  emit('updated', request)
+}
+
+// Update when the parent supplies a different request.
+watch(
+  () => props.request,
+  value => {
+    if (!value?.id) return
+
+    const synced = approvalSync.latest(value.id)
+
+    current.value = {
+      ...(synced ?? value),
+    }
+
+    errorMessage.value = ''
+    initialized.value = true
+  },
+  { deep: true },
+)
+
+// Handle route query changes and request selection.
+watch(
+  requestId,
+  (id, previousId) => {
+    if (!id) {
+      refreshVersion++
+
+      if (!props.request) {
+        current.value = null
+      }
+
+      refreshing.value = false
+      initialized.value = true
+      errorMessage.value = ''
+      return
+    }
+
+    // Don't refetch if the selected request is already displayed.
+    if (
+      id === current.value?.id &&
+      id === previousId
+    ) {
+      return
+    }
+
+    const synced = approvalSync.latest(id)
+
+    if (synced) {
+      current.value = { ...synced }
+      initialized.value = true
+      errorMessage.value = ''
+    } else if (id !== current.value?.id) {
+      current.value = null
+      initialized.value = false
+    }
+
+    // Fetch the selected request when the ID changes.
+    if (id !== previousId || !current.value) {
+      void refresh()
+    }
+  },
+)
+
+// Listen for updates from other components.
+watch(
+  () => {
+    const id = requestId.value
+
+    if (!id) return undefined
+
+    return approvalSync.latestById.get(id)
+  },
+  updated => {
+    if (!updated) return
+
+    current.value = { ...updated }
+    initialized.value = true
+  },
+)
+
+onMounted(() => {
+  if (requestId.value) {
+    if (props.refreshOnMount || !current.value) {
+      void refresh()
+    } else {
+      initialized.value = true
+    }
+  } else {
+    initialized.value = true
+  }
+})
+
+defineExpose({
+  replaceRequest,
+  refresh,
+})
 </script>
 
 <template>
-  <div class="space-y-5">
-    <header class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-      <div>
-        <div class="flex items-center gap-2 text-[#2457B8]"><ClipboardCheck class="size-5" /><h1 class="text-xl font-bold tracking-tight text-[#172B67]">Approval Requests</h1></div>
-        <p class="mt-1 max-w-2xl text-sm leading-6 text-slate-500">Review proposed product price and stock changes. Pending requests do not change products until you approve them.</p>
+  <div class="space-y-4">
+    <!-- Initial loading -->
+    <div
+      v-if="!current && !initialized"
+      class="flex min-h-36 flex-col items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white p-6"
+    >
+      <LoaderCircle class="size-6 animate-spin text-[#2457B8]" />
+
+      <p class="text-sm font-medium text-slate-500">
+        Loading approval request...
+      </p>
+    </div>
+
+    <!-- No request selected -->
+    <div
+      v-else-if="!current"
+      class="flex min-h-48 flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white px-6 py-10 text-center"
+    >
+      <div class="flex size-12 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
+        <ClipboardCheck class="size-6" />
       </div>
-      <Button type="button" variant="outline" class="gap-2" :disabled="loading" @click="loadRequests"><RefreshCw class="size-4" :class="loading ? 'animate-spin' : ''" />Refresh</Button>
-    </header>
 
-    <section class="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-end">
-      <label class="grid gap-1.5 text-xs font-semibold text-slate-600">Status
-        <select v-model="statusFilter" class="h-10 min-w-40 rounded-lg border border-slate-200 bg-white px-3 text-sm font-normal text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2457B8]">
-          <option value="">All statuses</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option>
-        </select>
-      </label>
-      <label class="grid gap-1.5 text-xs font-semibold text-slate-600">Action type
-        <select v-model="actionFilter" class="h-10 min-w-48 rounded-lg border border-slate-200 bg-white px-3 text-sm font-normal text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2457B8]">
-          <option value="">All action types</option><option value="price_adjustment">Price adjustment</option><option value="stock_adjustment">Stock adjustment</option>
-        </select>
-      </label>
-      <Button v-if="hasFilters" type="button" variant="ghost" class="gap-2 sm:mb-0.5" @click="clearFilters"><SlidersHorizontal class="size-4" />Clear filters</Button>
-      <span class="text-xs text-slate-400 sm:ml-auto">{{ total }} {{ total === 1 ? 'request' : 'requests' }}</span>
-    </section>
+      <h3 class="mt-4 text-sm font-semibold text-slate-800">
+        No approval request selected
+      </h3>
 
-    <Alert v-if="errorMessage" variant="destructive"><AlertCircle class="size-4" /><AlertTitle>Unable to load requests</AlertTitle><AlertDescription class="flex flex-wrap items-center justify-between gap-3">{{ errorMessage }}<Button type="button" variant="outline" size="sm" @click="loadRequests">Retry</Button></AlertDescription></Alert>
-    <Alert v-if="route.query.request !== undefined && detailsError" variant="destructive"><AlertCircle class="size-4" /><AlertTitle>Unable to open approval request</AlertTitle><AlertDescription>{{ detailsError }}</AlertDescription></Alert>
-    <div v-if="route.query.request !== undefined && detailsLoading" class="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-500" role="status"><LoaderCircle class="size-4 animate-spin" />Loading approval request...</div>
+      <p class="mt-1 max-w-sm text-xs leading-5 text-slate-500">
+        Select an approval request to view its details and manage its decision.
+      </p>
 
-    <section v-else-if="loading" class="grid gap-3" aria-label="Loading approval requests" aria-busy="true">
-      <div v-for="n in 4" :key="n" class="animate-pulse rounded-xl border border-slate-200 bg-white p-4"><div class="h-4 w-44 rounded bg-slate-100" /><div class="mt-3 h-3 w-full max-w-lg rounded bg-slate-100" /><div class="mt-3 h-3 w-32 rounded bg-slate-100" /></div>
-    </section>
+      <div
+        v-if="errorMessage"
+        class="mt-3 flex flex-col items-center gap-2"
+      >
+        <p class="text-xs text-red-600" role="alert">
+          {{ errorMessage }}
+        </p>
 
-    <section v-else-if="requests.length === 0" class="rounded-xl border border-dashed border-slate-300 bg-white px-5 py-12 text-center">
-      <ClipboardCheck class="mx-auto size-8 text-slate-300" /><h2 class="mt-3 font-semibold text-[#172B67]">{{ hasFilters ? 'No matching approval requests' : 'No approval requests yet' }}</h2><p class="mt-1 text-sm text-slate-500">{{ hasFilters ? 'Try clearing or changing the filters.' : 'AI proposals and other pending actions will appear here for your review.' }}</p><Button v-if="hasFilters" type="button" variant="outline" size="sm" class="mt-4" @click="clearFilters">Clear filters</Button>
-    </section>
+        <Button
+          v-if="requestId"
+          type="button"
+          variant="outline"
+          size="sm"
+          class="gap-2"
+          :disabled="refreshing"
+          @click="refresh"
+        >
+          <RefreshCw
+            class="size-3.5"
+            :class="refreshing ? 'animate-spin' : ''"
+          />
+          Try again
+        </Button>
+      </div>
+    </div>
 
-    <section v-else class="space-y-3">
-      <article v-for="request in requests" :key="request.id" class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <button type="button" class="min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2457B8] focus-visible:ring-offset-2" :aria-label="`View request for ${request.product_name}`" @click="openDetails(request)">
-            <span class="flex flex-wrap items-center gap-2"><span class="truncate font-semibold text-[#172B67]">{{ request.product_name }}</span><span class="rounded-full border px-2 py-0.5 text-[11px] font-semibold capitalize" :class="statusStyle(request.status)">{{ request.status }}</span></span>
-            <span class="mt-1 block text-xs text-slate-500">{{ request.action_type === 'price_adjustment' ? 'Price adjustment' : 'Stock adjustment' }} · {{ formatDate(request.created_at) }}</span>
-          </button>
-          <Button type="button" variant="outline" size="sm" class="shrink-0" @click="openDetails(request)">View details</Button>
+    <!-- Request content -->
+    <template v-else>
+      <!-- Status -->
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <span
+            class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold"
+            :class="statusClass"
+          >
+            <span
+              class="size-1.5 rounded-full"
+              :class="statusConfig[current.status]?.dot ?? 'bg-slate-400'"
+            />
+            {{ statusLabel }}
+          </span>
+
+          <span class="text-xs font-medium text-slate-500">
+            {{ actionLabel }}
+          </span>
         </div>
-        <div class="mt-3 grid gap-3 rounded-lg bg-slate-50 p-3 text-sm sm:grid-cols-2">
-          <div><p class="text-xs text-slate-500">Current value</p><p class="mt-0.5 font-medium text-slate-800">{{ formatValue(request, request.current_value) }}</p></div>
-          <div><p class="text-xs text-slate-500">Proposed value</p><p class="mt-0.5 font-semibold text-[#172B67]">{{ formatValue(request, request.proposed_value) }}</p></div>
-          <p class="break-words text-xs leading-5 text-slate-600 sm:col-span-2"><span class="font-medium">Reason:</span> {{ request.reason }}</p>
-        </div>
-        <ApprovalRequestActions :request="request" @updated="onRequestUpdated" @decision-completed="onDecisionCompleted" />
-      </article>
-    </section>
 
-    <footer v-if="!errorMessage && total > 0" class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4 text-sm text-slate-500">
-      <span>Page {{ page }} of {{ lastPage }}</span><div class="flex gap-2"><Button type="button" variant="outline" size="sm" :disabled="page <= 1 || loading" @click="changePage(-1)">Previous</Button><Button type="button" variant="outline" size="sm" :disabled="page >= lastPage || loading" @click="changePage(1)">Next</Button></div>
-    </footer>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          class="h-8 gap-1.5 px-2 text-xs text-slate-500 hover:bg-slate-100 hover:text-[#2457B8]"
+          :disabled="refreshing || loading"
+          @click="refresh"
+        >
+          <RefreshCw
+            class="size-3.5"
+            :class="refreshing ? 'animate-spin' : ''"
+          />
+          Refresh status
+        </Button>
+      </div>
 
-    <Dialog :open="selected !== null" @update:open="handleDetailsOpenChange">
-      <DialogContent class="max-h-[85vh] overflow-y-auto">
-        <DialogHeader><DialogTitle>Approval request details</DialogTitle><DialogDescription>Current request data from your account.</DialogDescription></DialogHeader>
-        <div v-if="detailsLoading" class="flex items-center justify-center py-8 text-sm text-slate-500"><LoaderCircle class="mr-2 size-4 animate-spin" />Loading request...</div>
-        <Alert v-else-if="detailsError" variant="destructive"><AlertCircle class="size-4" /><AlertDescription>{{ detailsError }}</AlertDescription></Alert>
-        <div v-else-if="selected" class="space-y-3 text-sm">
-          <div><p class="text-xs text-slate-500">Product</p><p class="font-semibold text-[#172B67]">{{ selected.product_name }}</p></div>
-          <div><p class="text-xs text-slate-500">Action</p><p>{{ selected.action_type === 'price_adjustment' ? 'Price adjustment' : 'Stock adjustment' }}</p></div>
-          <div class="grid grid-cols-2 gap-3"><div><p class="text-xs text-slate-500">Current value</p><p>{{ formatValue(selected, selected.current_value) }}</p></div><div><p class="text-xs text-slate-500">Proposed value</p><p class="font-semibold">{{ formatValue(selected, selected.proposed_value) }}</p></div></div>
-          <div><p class="text-xs text-slate-500">Reason</p><p class="whitespace-pre-wrap break-words">{{ selected.reason }}</p></div>
-          <div><p class="text-xs text-slate-500">Created</p><p>{{ formatDate(selected.created_at) }}</p></div>
-          <ApprovalRequestActions :request="selected" @updated="onRequestUpdated" @decision-completed="onDecisionCompleted" />
+      <!-- Error -->
+      <Alert v-if="errorMessage" variant="destructive">
+        <AlertCircle class="size-4" />
+
+        <AlertDescription class="flex flex-wrap items-center justify-between gap-2">
+          {{ errorMessage }}
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            class="shrink-0"
+            :disabled="refreshing"
+            @click="refresh"
+          >
+            Retry
+          </Button>
+        </AlertDescription>
+      </Alert>
+
+      <!-- Pending state -->
+      <div
+        v-if="current.status === 'pending'"
+        class="rounded-xl border border-amber-200 bg-amber-50/60 p-3.5"
+      >
+        <div class="flex items-start gap-2.5">
+          <div class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-amber-700 shadow-sm">
+            <ShieldCheck class="size-4" />
+          </div>
+
+          <div class="min-w-0">
+            <p class="text-sm font-semibold text-amber-900">
+              Pending owner approval
+            </p>
+
+            <p class="mt-1 text-xs leading-5 text-amber-800">
+              This proposed change has not been applied to the product.
+              Review the request before making a decision.
+            </p>
+          </div>
         </div>
-      </DialogContent>
-    </Dialog>
+      </div>
+
+      <!-- Decision actions -->
+      <div
+        v-if="current.status === 'pending'"
+        class="flex flex-col gap-2 sm:flex-row"
+      >
+        <Button
+          type="button"
+          size="sm"
+          class="h-9 gap-2 bg-emerald-700 px-4 text-white shadow-sm transition-colors hover:bg-emerald-800"
+          :disabled="loading || refreshing || confirming"
+          :aria-busy="actionPending === 'approve'"
+          @click.stop="openConfirmation('approve')"
+        >
+          <LoaderCircle
+            v-if="actionPending === 'approve'"
+            class="size-4 animate-spin motion-reduce:animate-none"
+          />
+          <Check v-else class="size-4" />
+          Approve action
+        </Button>
+
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          class="h-9 gap-2 border-red-200 px-4 text-red-700 transition-colors hover:border-red-300 hover:bg-red-50"
+          :disabled="loading || refreshing || confirming"
+          :aria-busy="actionPending === 'reject'"
+          @click.stop="openConfirmation('reject')"
+        >
+          <LoaderCircle
+            v-if="actionPending === 'reject'"
+            class="size-4 animate-spin motion-reduce:animate-none"
+          />
+          <X v-else class="size-4" />
+          Reject request
+        </Button>
+      </div>
+
+      <!-- Finalized state -->
+      <div
+        v-else
+        class="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3"
+      >
+        <div
+          class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white shadow-sm"
+          :class="current.status === 'approved' ? 'text-emerald-700' : 'text-red-700'"
+        >
+          <CheckCircle2
+            v-if="current.status === 'approved'"
+            class="size-4"
+          />
+
+          <XCircle
+            v-else-if="current.status === 'rejected'"
+            class="size-4"
+          />
+
+          <ShieldCheck v-else class="size-4" />
+        </div>
+
+        <div>
+          <p class="text-sm font-semibold text-slate-800">
+            {{
+              current.status === 'approved'
+                ? 'Request approved'
+                : current.status === 'rejected'
+                  ? 'Request rejected'
+                  : 'Request status updated'
+            }}
+          </p>
+
+          <p class="mt-0.5 text-xs leading-5 text-slate-500">
+            {{
+              current.status === 'approved'
+                ? 'The approval decision has been recorded.'
+                : current.status === 'rejected'
+                  ? 'This request has been rejected. No proposed product changes were applied.'
+                  : 'The current status of this request is displayed above.'
+            }}
+          </p>
+        </div>
+      </div>
+    </template>
   </div>
 </template>

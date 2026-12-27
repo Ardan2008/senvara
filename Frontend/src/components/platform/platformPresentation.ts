@@ -1,5 +1,9 @@
 import type { Component } from "vue"
-import { Activity, Building2, LayoutDashboard } from "lucide-vue-next"
+import {
+  Building2,
+  LayoutDashboard,
+  ShieldCheck,
+} from "lucide-vue-next"
 
 export type PlatformPresentationRole = "platform_owner" | "platform_admin"
 
@@ -22,32 +26,34 @@ export interface PlatformPresentationConfig {
 const ownerNavigation: PlatformNavigationItem[] = [
   { label: "Dashboard", to: "/platform/dashboard", icon: LayoutDashboard },
   { label: "Business Accounts", to: "/platform/business-accounts", icon: Building2 },
+  { label: "Admin Management", to: "/platform/admin-management", icon: ShieldCheck },
 ]
 
-/** Platform Monitoring is unregistered; its aggregate content is represented by the shared dashboard component. */
 const adminNavigation: PlatformNavigationItem[] = [
   { label: "Dashboard", to: "/platform/dashboard", icon: LayoutDashboard },
-  { label: "Platform Monitoring", icon: Activity },
   { label: "Business Accounts", to: "/platform/business-accounts", icon: Building2 },
 ]
 
-export const PLATFORM_PRESENTATION: Record<PlatformPresentationRole, PlatformPresentationConfig> = {
+export const PLATFORM_PRESENTATION: Record<
+  PlatformPresentationRole,
+  PlatformPresentationConfig
+> = {
   platform_owner: {
     roleLabel: "Platform Owner",
-    sectionLabel: "Platform Owner",
-    headerTitle: "Platform workspace",
-    headerDescription: "Platform overview",
-    previewBadge: "Platform preview",
-    navigationNote: "Platform Owner presentation only. Live data and access are not connected.",
+    sectionLabel: "Platform workspace",
+    headerTitle: "Platform administration and business account oversight",
+    headerDescription: "Manage SENVARA platform access and monitor business accounts.",
+    previewBadge: "Platform Owner",
+    navigationNote: "Connected to live SENVARA platform data.",
     navigation: ownerNavigation,
   },
   platform_admin: {
     roleLabel: "Platform Admin",
-    sectionLabel: "Platform Admin",
-    headerTitle: "Platform monitoring workspace",
-    headerDescription: "Read-only aggregate overview",
-    previewBadge: "Platform preview",
-    navigationNote: "Platform Admin presentation only. Read-only monitoring; live data and access are not connected.",
+    sectionLabel: "Platform monitoring workspace",
+    headerTitle: "Read-only aggregate overview",
+    headerDescription: "Monitor Business Owner account status with read-only access.",
+    previewBadge: "Read-only",
+    navigationNote: "Read-only platform monitoring workspace.",
     navigation: adminNavigation,
   },
 }

@@ -93,7 +93,7 @@ onMounted(() => {
           <ArrowRight class="hidden size-4 text-slate-400 sm:block" />
           <div><p class="text-slate-500">Proposed value</p><p class="mt-0.5 font-semibold text-[#172B67]">{{ formatValue(request.proposed_value, request.action_type) }}</p></div>
         </div>
-        <p class="mt-2 break-words text-xs leading-5 text-slate-600"><span class="font-medium text-slate-700">Reason:</span> {{ request.reason }}</p>
+        <p class="mt-2 wrap-break-word text-xs leading-5 text-slate-600"><span class="font-medium text-slate-700">Reason:</span> {{ request.reason }}</p>
         <p v-if="request.status === 'pending'" class="mt-2 text-xs font-medium text-amber-800">Owner approval is required. No product changes have been applied.</p>
         <div class="mt-3 flex flex-wrap items-center gap-2">
           <Button as-child variant="outline" size="sm" class="gap-2 border-blue-200 text-[#2457B8] hover:bg-blue-50">

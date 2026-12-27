@@ -37,6 +37,17 @@ export const useAuthStore = defineStore("auth", () => {
     resetSessionExpirationHandling();
   }
 
+  function updateUser(updatedUser: AuthUser) {
+    if (!user.value || user.value.id !== updatedUser.id) {
+      return;
+    }
+
+    user.value = {
+      ...user.value,
+      ...updatedUser,
+    };
+  }
+
   function clearAuth() {
     token.value = null;
     user.value = null;
@@ -166,6 +177,7 @@ export const useAuthStore = defineStore("auth", () => {
     login,
     fetchProfile,
     finishSessionRestoration,
+    updateUser,
     logout,
     clearAuth,
   };

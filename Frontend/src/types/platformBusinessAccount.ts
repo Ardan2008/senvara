@@ -7,6 +7,12 @@ export interface BusinessAccount {
   status: BusinessAccountStatus
 }
 
+export interface BusinessAccountDetail extends BusinessAccount {
+  email: string
+  total_products: number
+  total_sales: number
+}
+
 export interface BusinessAccountPagination {
   current_page: number
   per_page: number
