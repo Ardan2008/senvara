@@ -253,12 +253,20 @@ function validateForm(): boolean {
 }
 
 async function handleSubmit(): Promise<void> {
+  console.log("PRODUCT: HANDLE SUBMIT DIPANGGIL")
+
   if (
     isSubmitting.value ||
     isConfirming.value ||
     isLoading.value ||
     !validateForm()
   ) {
+    console.log("PRODUCT: SUBMIT DIBATALKAN", {
+      isSubmitting: isSubmitting.value,
+      isConfirming: isConfirming.value,
+      isLoading: isLoading.value,
+      errors: fieldErrors.value,
+    })
     return
   }
 
@@ -282,20 +290,19 @@ async function handleSubmit(): Promise<void> {
     is_active: form.value.is_active,
   }
 
+  console.log("PRODUCT: LOLOS VALIDASI")
+  console.log("PRODUCT: AKAN MEMANGGIL CONFIRM")
+
   isConfirming.value = true
   let confirmed = false
 
   try {
     confirmed = await confirm({
-      title: props.mode === 'create'
-        ? 'Create this product?'
-        : 'Save product changes?',
+      title: props.mode === 'create' ? 'Create this product?' : 'Save product changes?',
       description: props.mode === 'create'
         ? 'Review the product details before adding it to your inventory.'
         : 'Apply these changes to the product record?',
-      confirmLabel: props.mode === 'create'
-        ? 'Create product'
-        : 'Save changes',
+      confirmLabel: props.mode === 'create' ? 'Create product' : 'Save changes',
       cancelLabel: 'Cancel',
       summary: [
         `Product: ${payload.name}`,
@@ -306,6 +313,8 @@ async function handleSubmit(): Promise<void> {
         `Stock: ${Number(payload.stock).toLocaleString('en-US')} ${payload.unit}`,
       ].join('\n'),
     })
+
+    console.log("PRODUCT: HASIL CONFIRM:", confirmed)
   } finally {
     isConfirming.value = false
   }
@@ -313,40 +322,27 @@ async function handleSubmit(): Promise<void> {
   if (!confirmed) return
 
   isSubmitting.value = true
-
   try {
-    if (props.mode === 'create') {
-      await createProduct(payload)
-    } else if (props.productId) {
-      await updateProduct(props.productId, payload)
-    } else {
-      throw new Error('Product ID is missing.')
-    }
+    if (props.mode === 'create') await createProduct(payload)
+    else if (props.productId) await updateProduct(props.productId, payload)
+    else throw new Error('Product ID is missing.')
 
     notify.success(
       props.mode === 'create'
         ? 'Product created successfully.'
-        : 'Product updated successfully.',
+        : 'Product updated successfully.'
     )
 
     emit('update:open', false)
     emit('saved')
   } catch (error) {
-    if (
-      axios.isAxiosError(error) &&
-      error.response?.status === 422
-    ) {
-      errorMessage.value = getErrorMessage(error)
-    } else if (
-      !(axios.isAxiosError(error) && error.response?.status === 401)
-    ) {
-      notify.error('Unable to save the product. Please try again.')
-    }
+    const message = error instanceof Error ? error.message : 'Something went wrong.'
+    errorMessage.value = message
+    notify.error(message)
   } finally {
     isSubmitting.value = false
   }
 }
-
 watch(
   () => [props.open, props.mode, props.productId] as const,
   async ([open]) => {
