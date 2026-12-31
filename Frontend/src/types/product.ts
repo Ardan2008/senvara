@@ -64,6 +64,14 @@ export interface ProductResponse {
   data: Product
 }
 
+export interface NextSkuResponse {
+  status: string
+  message: string
+  data: {
+    sku: string
+  }
+}
+
 export interface ProductPayload {
   category_id?: number | null
   name: string

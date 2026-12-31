@@ -57,6 +57,7 @@ Route::middleware(['auth:api', 'throttle:business', 'role:'.User::ROLE_BUSINESS_
 
     Route::apiResource('categories', CategoryController::class);
 
+    Route::get('/products/next-sku', [ProductController::class, 'nextSku']);
     Route::apiResource('products', ProductController::class);
 
     Route::apiResource('sales', SaleController::class)
