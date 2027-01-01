@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import axios from 'axios'
 import { LoaderCircle, Plus, Save } from 'lucide-vue-next'
 
 import {
   createProduct,
+  getNextProductSku,
   getProduct,
   updateProduct,
 } from '@/services/products'
@@ -56,10 +57,15 @@ const categories = ref<Category[]>([])
 const isLoading = ref(false)
 const isSubmitting = ref(false)
 const isConfirming = ref(false)
+const isSkuManuallyEdited = ref(false)
+const isGeneratingSku = ref(false)
 const errorMessage = ref('')
 const fieldErrors = ref<Record<string, string[]>>({})
 
 let requestVersion = 0
+let skuRequestVersion = 0
+let skuDebounceTimer: ReturnType<typeof setTimeout> | null = null
+let skuAbortController: AbortController | null = null
 
 const form = ref({
   name: '',
@@ -84,7 +90,43 @@ const dialogDescription = computed(() =>
     : 'Update your product information and inventory details.',
 )
 
+function clearPendingSkuLookup(): void {
+  if (skuDebounceTimer !== null) {
+    clearTimeout(skuDebounceTimer)
+    skuDebounceTimer = null
+  }
+
+  if (skuAbortController !== null) {
+    skuAbortController.abort()
+    skuAbortController = null
+  }
+
+  skuRequestVersion++
+  isGeneratingSku.value = false
+}
+
+function buildSkuPrefix(name: string): string {
+  const ascii = name
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+
+  return ascii.slice(0, 90).replace(/-+$/g, '')
+}
+
+function clearFieldError(field: string): void {
+  if (!fieldErrors.value[field]) return
+
+  const nextErrors = { ...fieldErrors.value }
+  delete nextErrors[field]
+  fieldErrors.value = nextErrors
+}
+
 function resetForm(): void {
+  clearPendingSkuLookup()
+
   form.value = {
     name: '',
     sku: '',
@@ -98,8 +140,95 @@ function resetForm(): void {
     is_active: true,
   }
 
+  isSkuManuallyEdited.value = false
   errorMessage.value = ''
   fieldErrors.value = {}
+}
+
+function handleSkuManualInput(): void {
+  if (props.mode === 'create') {
+    isSkuManuallyEdited.value = true
+    clearPendingSkuLookup()
+  }
+
+  clearFieldError('sku')
+}
+
+async function resolveAutoSku(name: string): Promise<void> {
+  if (!props.open || props.mode !== 'create' || isSkuManuallyEdited.value) {
+    return
+  }
+
+  const prefix = buildSkuPrefix(name)
+
+  if (!prefix) {
+    clearPendingSkuLookup()
+    form.value.sku = ''
+    clearFieldError('sku')
+    return
+  }
+
+  clearPendingSkuLookup()
+
+  const currentSkuRequest = ++skuRequestVersion
+  const controller = new AbortController()
+  skuAbortController = controller
+  isGeneratingSku.value = true
+
+  try {
+    const nextSku = await getNextProductSku(name, controller.signal)
+
+    if (
+      currentSkuRequest !== skuRequestVersion ||
+      !props.open ||
+      props.mode !== 'create' ||
+      isSkuManuallyEdited.value
+    ) {
+      return
+    }
+
+    form.value.sku = nextSku || `${prefix}-001`
+    clearFieldError('sku')
+  } catch (error) {
+    if (axios.isCancel(error)) return
+
+    if (
+      currentSkuRequest !== skuRequestVersion ||
+      !props.open ||
+      props.mode !== 'create' ||
+      isSkuManuallyEdited.value
+    ) {
+      return
+    }
+
+    if (!form.value.sku.trim()) {
+      form.value.sku = `${prefix}-001`
+    }
+  } finally {
+    if (currentSkuRequest === skuRequestVersion) {
+      if (skuAbortController === controller) {
+        skuAbortController = null
+      }
+      isGeneratingSku.value = false
+    }
+  }
+}
+
+function resetToAutoSku(): void {
+  if (props.mode !== 'create' || isSubmitting.value) return
+
+  isSkuManuallyEdited.value = false
+  clearFieldError('sku')
+
+  const prefix = buildSkuPrefix(form.value.name)
+
+  if (!prefix) {
+    form.value.sku = ''
+    return
+  }
+
+  form.value.sku = `${prefix}-001`
+  void resolveAutoSku(form.value.name)
 }
 
 function getFieldError(field: string): string {
@@ -253,20 +382,23 @@ function validateForm(): boolean {
 }
 
 async function handleSubmit(): Promise<void> {
-  console.log("PRODUCT: HANDLE SUBMIT DIPANGGIL")
-
   if (
     isSubmitting.value ||
     isConfirming.value ||
-    isLoading.value ||
-    !validateForm()
+    isLoading.value
   ) {
-    console.log("PRODUCT: SUBMIT DIBATALKAN", {
-      isSubmitting: isSubmitting.value,
-      isConfirming: isConfirming.value,
-      isLoading: isLoading.value,
-      errors: fieldErrors.value,
-    })
+    return
+  }
+
+  if (
+    props.mode === 'create' &&
+    !isSkuManuallyEdited.value &&
+    (skuDebounceTimer !== null || isGeneratingSku.value)
+  ) {
+    await resolveAutoSku(form.value.name)
+  }
+
+  if (!validateForm()) {
     return
   }
 
@@ -290,9 +422,6 @@ async function handleSubmit(): Promise<void> {
     is_active: form.value.is_active,
   }
 
-  console.log("PRODUCT: LOLOS VALIDASI")
-  console.log("PRODUCT: AKAN MEMANGGIL CONFIRM")
-
   isConfirming.value = true
   let confirmed = false
 
@@ -313,8 +442,6 @@ async function handleSubmit(): Promise<void> {
         `Stock: ${Number(payload.stock).toLocaleString('en-US')} ${payload.unit}`,
       ].join('\n'),
     })
-
-    console.log("PRODUCT: HASIL CONFIRM:", confirmed)
   } finally {
     isConfirming.value = false
   }
@@ -336,18 +463,67 @@ async function handleSubmit(): Promise<void> {
     emit('update:open', false)
     emit('saved')
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Something went wrong.'
+    if (axios.isAxiosError(error) && error.response?.status === 401) {
+      return
+    }
+
+    if (axios.isAxiosError(error) && error.response?.status === 422) {
+      const message = getErrorMessage(error)
+      errorMessage.value = message
+      notify.error(getFieldError('sku') || message)
+      return
+    }
+
+    const message = `Unable to ${props.mode === 'create' ? 'create' : 'save'} the product. Please try again.`
     errorMessage.value = message
     notify.error(message)
   } finally {
     isSubmitting.value = false
   }
 }
+
+watch(
+  () => form.value.name,
+  (newName) => {
+    if (newName.trim()) {
+      clearFieldError('name')
+    }
+
+    if (
+      !props.open ||
+      props.mode !== 'create' ||
+      isLoading.value ||
+      isSkuManuallyEdited.value
+    ) {
+      return
+    }
+
+    const prefix = buildSkuPrefix(newName)
+
+    if (!prefix) {
+      clearPendingSkuLookup()
+      form.value.sku = ''
+      clearFieldError('sku')
+      return
+    }
+
+    form.value.sku = `${prefix}-001`
+    clearFieldError('sku')
+
+    clearPendingSkuLookup()
+    skuDebounceTimer = setTimeout(() => {
+      skuDebounceTimer = null
+      void resolveAutoSku(newName)
+    }, 250)
+  },
+)
+
 watch(
   () => [props.open, props.mode, props.productId] as const,
   async ([open]) => {
     if (!open) {
       requestVersion++
+      clearPendingSkuLookup()
       isLoading.value = false
       return
     }
@@ -364,6 +540,10 @@ watch(
     }
   },
 )
+
+onBeforeUnmount(() => {
+  clearPendingSkuLookup()
+})
 </script>
 
 <template>
@@ -487,21 +667,48 @@ watch(
               </div>
 
               <div class="space-y-2">
-                <Label
-                  for="product-sku"
-                  class="text-xs font-semibold text-slate-700"
-                >
-                  SKU <span class="text-red-500">*</span>
-                </Label>
+                <div class="flex items-center justify-between gap-2">
+                  <Label
+                    for="product-sku"
+                    class="text-xs font-semibold text-slate-700"
+                  >
+                    SKU <span class="text-red-500">*</span>
+                  </Label>
 
-                <Input
-                  id="product-sku"
-                  v-model="form.sku"
-                  maxlength="100"
-                  placeholder="e.g. COFFEE-001"
-                  :disabled="isSubmitting"
-                  class="h-10 rounded-xl border-slate-200 bg-white transition-all focus-visible:border-[#2457B8] focus-visible:ring-[#2457B8]/15"
-                />
+                  <button
+                    v-if="mode === 'create' && isSkuManuallyEdited && buildSkuPrefix(form.name)"
+                    type="button"
+                    class="text-[11px] font-semibold text-[#2457B8] transition-colors hover:text-[#172B67] hover:underline disabled:pointer-events-none disabled:opacity-50"
+                    :disabled="isSubmitting"
+                    @click="resetToAutoSku"
+                  >
+                    Auto-generate
+                  </button>
+                </div>
+
+                <div class="relative">
+                  <Input
+                    id="product-sku"
+                    v-model="form.sku"
+                    maxlength="100"
+                    placeholder="e.g. SUSU-BUBUK-001"
+                    :disabled="isSubmitting"
+                    :aria-invalid="Boolean(getFieldError('sku'))"
+                    class="h-10 rounded-xl border-slate-200 bg-white transition-all focus-visible:border-[#2457B8] focus-visible:ring-[#2457B8]/15"
+                    :class="[
+                      isGeneratingSku ? 'pr-9' : '',
+                      getFieldError('sku')
+                        ? 'border-red-300 focus-visible:border-red-500 focus-visible:ring-red-500/15'
+                        : '',
+                    ]"
+                    @input="handleSkuManualInput"
+                  />
+
+                  <LoaderCircle
+                    v-if="isGeneratingSku"
+                    class="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-slate-400"
+                  />
+                </div>
 
                 <p
                   v-if="getFieldError('sku')"

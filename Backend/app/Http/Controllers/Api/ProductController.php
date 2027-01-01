@@ -3,10 +3,13 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\User;
 use App\Support\Money;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Tymon\JWTAuth\Facades\JWTAuth;
 
@@ -75,13 +78,46 @@ class ProductController extends Controller
     }
 
     /**
+     * Suggest the next sequential SKU for the given product name.
+     */
+    public function nextSku(Request $request): JsonResponse
+    {
+        $user = JWTAuth::parseToken()->authenticate();
+
+        $validator = Validator::make($request->all(), [
+            'name' => ['nullable', 'string', 'max:150'],
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Validation failed.',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        $name = (string) ($validator->validated()['name'] ?? '');
+        $sku = $this->generateNextSku($user, $name);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Next SKU generated successfully.',
+            'data' => [
+                'sku' => $sku,
+            ],
+        ]);
+    }
+
+    /**
      * Store a new product.
      */
     public function store(Request $request): JsonResponse
     {
         $user = JWTAuth::parseToken()->authenticate();
 
-        $validator = Validator::make($request->all(), [
+        $input = $this->normalizeSkuInput($request->all());
+
+        $validator = Validator::make($input, [
             'category_id' => [
                 'nullable',
                 'integer',
@@ -94,8 +130,7 @@ class ProductController extends Controller
                 'required',
                 'string',
                 'max:100',
-                Rule::unique('products', 'sku')
-                    ->where('user_id', $user->id),
+                $this->uniqueSkuRule($user),
             ],
             'description' => ['nullable', 'string', 'max:16000'],
             'cost_price' => [
@@ -137,9 +172,13 @@ class ProductController extends Controller
             ], 422);
         }
 
-        $product = $user->products()->create(
-            $validator->validated()
-        );
+        try {
+            $product = $user->products()->create(
+                $validator->validated()
+            );
+        } catch (UniqueConstraintViolationException) {
+            return $this->duplicateSkuResponse();
+        }
 
         return response()->json([
             'status' => 'success',
@@ -175,7 +214,9 @@ class ProductController extends Controller
 
         $product = $user->products()->findOrFail($id);
 
-        $validator = Validator::make($request->all(), [
+        $input = $this->normalizeSkuInput($request->all());
+
+        $validator = Validator::make($input, [
             'category_id' => [
                 'sometimes',
                 'nullable',
@@ -201,9 +242,7 @@ class ProductController extends Controller
                 'required',
                 'string',
                 'max:100',
-                Rule::unique('products', 'sku')
-                    ->where('user_id', $user->id)
-                    ->ignore($product->id),
+                $this->uniqueSkuRule($user, $product->id),
             ],
             'description' => ['sometimes', 'nullable', 'string', 'max:16000'],
             'cost_price' => [
@@ -247,7 +286,11 @@ class ProductController extends Controller
             ], 422);
         }
 
-        $product->update($validator->validated());
+        try {
+            $product->update($validator->validated());
+        } catch (UniqueConstraintViolationException) {
+            return $this->duplicateSkuResponse();
+        }
 
         return response()->json([
             'status' => 'success',
@@ -271,5 +314,93 @@ class ProductController extends Controller
             'status' => 'success',
             'message' => 'Product deleted successfully.',
         ]);
+    }
+
+    private function normalizeSkuInput(array $input): array
+    {
+        if (array_key_exists('sku', $input) && is_string($input['sku'])) {
+            $input['sku'] = trim($input['sku']);
+        }
+
+        return $input;
+    }
+
+    private function uniqueSkuRule(User $user, ?int $ignoreProductId = null): \Closure
+    {
+        return function (string $attribute, mixed $value, \Closure $fail) use ($user, $ignoreProductId): void {
+            if (! is_string($value)) {
+                return;
+            }
+
+            $normalizedSku = Str::lower(trim($value));
+
+            if ($normalizedSku === '') {
+                return;
+            }
+
+            $query = $user->products()
+                ->whereRaw('LOWER(sku) = ?', [$normalizedSku]);
+
+            if ($ignoreProductId !== null) {
+                $query->whereKeyNot($ignoreProductId);
+            }
+
+            if ($query->exists()) {
+                $fail('The SKU has already been taken.');
+            }
+        };
+    }
+
+    private function duplicateSkuResponse(): JsonResponse
+    {
+        return response()->json([
+            'status' => 'error',
+            'message' => 'Validation failed.',
+            'errors' => [
+                'sku' => ['The SKU has already been taken.'],
+            ],
+        ], 422);
+    }
+
+    private function buildSkuPrefix(string $name): string
+    {
+        $ascii = Str::upper(Str::ascii($name));
+        $normalized = (string) preg_replace('/[^A-Z0-9]+/', '-', $ascii);
+        $trimmed = trim($normalized, '-');
+
+        if ($trimmed === '') {
+            return '';
+        }
+
+        return rtrim(substr($trimmed, 0, 90), '-');
+    }
+
+    private function generateNextSku(User $user, string $name): string
+    {
+        $prefix = $this->buildSkuPrefix($name);
+
+        if ($prefix === '') {
+            return '';
+        }
+
+        $existingSkus = $user->products()
+            ->whereRaw('UPPER(sku) LIKE ?', [$prefix.'-%'])
+            ->pluck('sku');
+
+        $maxNumber = 0;
+        $pattern = '/^'.preg_quote($prefix, '/').'-(\d+)$/i';
+
+        foreach ($existingSkus as $existingSku) {
+            if (preg_match($pattern, (string) $existingSku, $matches) === 1) {
+                $number = (int) $matches[1];
+                if ($number > $maxNumber) {
+                    $maxNumber = $number;
+                }
+            }
+        }
+
+        $nextNumber = $maxNumber + 1;
+
+        return $prefix.'-'.str_pad((string) $nextNumber, 3, '0', STR_PAD_LEFT);
     }
 }

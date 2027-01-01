@@ -357,4 +357,143 @@ class ProductControllerTest extends TestCase
             'minimum_stock' => 5,
         ]);
     }
+
+    public function test_next_sku_generates_initial_sku_from_product_name(): void
+    {
+        $owner = User::factory()->create();
+
+        $this->actingAsOwner($owner)
+            ->getJson('/api/products/next-sku?name=Susu%20Bubuk')
+            ->assertOk()
+            ->assertJsonPath('status', 'success')
+            ->assertJsonPath('data.sku', 'SUSU-BUBUK-001');
+    }
+
+    public function test_next_sku_continues_sequence_when_prefix_is_already_used_by_owner(): void
+    {
+        $owner = User::factory()->create();
+        $otherOwner = User::factory()->create();
+
+        $this->createProduct($owner, [
+            'name' => 'Susu Bubuk',
+            'sku' => 'SUSU-BUBUK-001',
+        ]);
+        $this->createProduct($owner, [
+            'name' => 'Susu Bubuk',
+            'sku' => 'SUSU-BUBUK-003',
+            'is_active' => false,
+        ]);
+        $this->createProduct($owner, [
+            'name' => 'Susu Bubuk Vanilla',
+            'sku' => 'SUSU-BUBUK-VANILLA-010',
+        ]);
+        $this->createProduct($otherOwner, [
+            'name' => 'Susu Bubuk',
+            'sku' => 'SUSU-BUBUK-099',
+        ]);
+
+        $this->actingAsOwner($owner)
+            ->getJson('/api/products/next-sku?name=Susu%20Bubuk')
+            ->assertOk()
+            ->assertJsonPath('data.sku', 'SUSU-BUBUK-004');
+    }
+
+    public function test_next_sku_handles_empty_or_symbol_only_name(): void
+    {
+        $owner = User::factory()->create();
+
+        $this->actingAsOwner($owner)
+            ->getJson('/api/products/next-sku?name=---')
+            ->assertOk()
+            ->assertJsonPath('data.sku', '');
+    }
+
+    public function test_owner_can_create_product_with_manual_sku_and_duplicate_sku_is_rejected(): void
+    {
+        $owner = User::factory()->create();
+        $otherOwner = User::factory()->create();
+
+        $this->actingAsOwner($owner)
+            ->postJson('/api/products', [
+                'name' => 'Susu Bubuk',
+                'sku' => 'CUSTOM-SB-01',
+                'cost_price' => 10000,
+                'selling_price' => 15000,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.sku', 'CUSTOM-SB-01');
+
+        // Exact duplicate for same owner is rejected
+        $this->actingAsOwner($owner)
+            ->postJson('/api/products', [
+                'name' => 'Susu Bubuk Lain',
+                'sku' => 'CUSTOM-SB-01',
+                'cost_price' => 11000,
+                'selling_price' => 16000,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['sku']);
+
+        // Case-insensitive / padded duplicate for same owner is rejected
+        $this->actingAsOwner($owner)
+            ->postJson('/api/products', [
+                'name' => 'Susu Bubuk Lain',
+                'sku' => '  custom-sb-01  ',
+                'cost_price' => 11000,
+                'selling_price' => 16000,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['sku']);
+
+        // Different business owner can use the same SKU
+        $this->actingAsOwner($otherOwner)
+            ->postJson('/api/products', [
+                'name' => 'Susu Bubuk',
+                'sku' => 'CUSTOM-SB-01',
+                'cost_price' => 10000,
+                'selling_price' => 15000,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.sku', 'CUSTOM-SB-01');
+    }
+
+    public function test_updating_product_name_keeps_existing_sku_and_rejects_duplicate_sku(): void
+    {
+        $owner = User::factory()->create();
+        $productA = $this->createProduct($owner, [
+            'name' => 'Produk Lama',
+            'sku' => 'OLD-SKU-001',
+        ]);
+        $productB = $this->createProduct($owner, [
+            'name' => 'Produk Kedua',
+            'sku' => 'OLD-SKU-002',
+        ]);
+
+        // Updating name (and sending existing SKU) keeps old SKU untouched
+        $this->actingAsOwner($owner)
+            ->putJson("/api/products/{$productA->id}", [
+                'name' => 'Produk Lama Renamed',
+                'sku' => 'OLD-SKU-001',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.name', 'Produk Lama Renamed')
+            ->assertJsonPath('data.sku', 'OLD-SKU-001');
+
+        // Updating SKU to another product's SKU of the same owner fails
+        $this->actingAsOwner($owner)
+            ->putJson("/api/products/{$productA->id}", [
+                'sku' => 'old-sku-002',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['sku']);
+
+        $this->assertDatabaseHas('products', [
+            'id' => $productA->id,
+            'sku' => 'OLD-SKU-001',
+        ]);
+        $this->assertDatabaseHas('products', [
+            'id' => $productB->id,
+            'sku' => 'OLD-SKU-002',
+        ]);
+    }
 }

@@ -1,6 +1,7 @@
 import api from '@/services/api'
 
 import type {
+  NextSkuResponse,
   Product,
   ProductFilters,
   ProductListResponse,
@@ -26,6 +27,18 @@ export async function getProduct(
   const response = await api.get<ProductResponse>(`/products/${id}`)
 
   return response.data.data
+}
+
+export async function getNextProductSku(
+  name: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const response = await api.get<NextSkuResponse>('/products/next-sku', {
+    params: { name },
+    signal,
+  })
+
+  return response.data.data.sku
 }
 
 export async function createProduct(
