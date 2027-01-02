@@ -138,6 +138,11 @@ class GeminiService
                 'Gemini API returned an invalid response.',
                 'invalid_provider_response',
                 null,
+                null,
+                null,
+                null,
+                false,
+                0,
                 $exception
             );
         } finally {
@@ -151,13 +156,10 @@ class GeminiService
         array $payload,
         ?int $deadlineAtNanoseconds
     ): Response {
-        $maxAttempts = 3;
-
-        $retryableStatuses = [429, 500, 502, 503, 504];
+        $maxAttempts = 2;
 
         $backoffMicroseconds = [
             500_000,
-            1_000_000,
         ];
 
         for ($attempt = 0; $attempt < $maxAttempts; $attempt++) {
@@ -191,49 +193,7 @@ class GeminiService
                     ->withOptions(['stream' => true])
                     ->post($url, $payload);
 
-                $status = $response->status();
-
-                if (! in_array($status, $retryableStatuses, true)) {
-                    return $response;
-                }
-
-                if ($attempt === $maxAttempts - 1) {
-                    throw new GeminiRequestException(
-                        'Gemini API request failed.',
-                        'provider_http_error',
-                        $status,
-                        null,
-                        null,
-                        null,
-                        true,
-                        $attempt
-                    );
-                }
-
-                $delay = $backoffMicroseconds[$attempt];
-
-                if ($deadlineAtNanoseconds !== null) {
-                    $remainingSeconds = (
-                        $deadlineAtNanoseconds - hrtime(true)
-                    ) / 1_000_000_000;
-
-                    if ($remainingSeconds <= ($delay / 1_000_000) + 0.1) {
-                        throw new GeminiRequestException(
-                            'Gemini API request failed.',
-                            'provider_http_error',
-                            $status,
-                            null,
-                            null,
-                            null,
-                            true,
-                            $attempt
-                        );
-                    }
-                }
-
-                $response->getBody()->close();
-
-                usleep($delay);
+                return $response;
             } catch (ConnectionException $exception) {
                 $details = $this->transportFailureDetails($exception);
                 $retryable = $details['retryable'] ?? false;
