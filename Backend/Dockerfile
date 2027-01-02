@@ -63,4 +63,4 @@ RUN mkdir -p storage/framework/cache \
 
 EXPOSE 80
 
-CMD ["apache2-foreground"]
+CMD ["sh", "-c", "printf '%s' \"$TIDB_CA_CERT\" > /tmp/tidb-ca.pem && chmod 644 /tmp/tidb-ca.pem && exec apache2-foreground"]
