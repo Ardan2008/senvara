@@ -6,6 +6,7 @@ use GuzzleHttp\Exception\TransferException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 class GeminiService
@@ -18,7 +19,82 @@ class GeminiService
 
     private const MAX_RESPONSE_BYTES = 262144;
 
+
     public function generateContent(
+        string $prompt,
+        bool $jsonMode = false,
+        ?int $deadlineAtNanoseconds = null
+    ): string {
+        try {
+            return $this->generateWithGemini(
+                $prompt,
+                $jsonMode,
+                $deadlineAtNanoseconds
+            );
+        } catch (GeminiRequestException $exception) {
+            if (
+                app()->environment('testing') ||
+                ! config('services.groq.fallback_enabled') ||
+                ! $this->shouldUseGroqFallback($exception)
+            ) {
+                throw $exception;
+            }
+
+            if (empty(config('services.groq.api_key'))) {
+                throw $exception;
+            }
+
+            Log::warning('Gemini failed. Trying Groq fallback.', [
+                'failure_category' => $exception->failureCategory,
+                'provider_http_status' => $exception->providerHttpStatus,
+            ]);
+
+            try {
+                $answer = app(GroqService::class)->generateContent(
+                    $prompt,
+                    $jsonMode,
+                    $deadlineAtNanoseconds
+                );
+
+                Log::info('Groq fallback succeeded.');
+
+                return $answer;
+            } catch (Throwable $fallbackException) {
+                Log::error('Both Gemini and Groq requests failed.', [
+                    'gemini_failure_category' => $exception->failureCategory,
+                    'groq_failure_category' => $fallbackException instanceof GeminiRequestException
+                        ? $fallbackException->failureCategory
+                        : 'unexpected_error',
+                ]);
+
+                throw $exception;
+            }
+        }
+    }
+
+    private function shouldUseGroqFallback(
+        GeminiRequestException $exception
+    ): bool {
+        if ($exception->failureCategory === 'provider_http_error') {
+            return in_array(
+                $exception->providerHttpStatus,
+                [408, 429, 500, 502, 503, 504],
+                true
+            );
+        }
+
+        return in_array(
+            $exception->failureCategory,
+            [
+                'connection_failure',
+                'connection_timeout',
+                'response_timeout',
+                'invalid_provider_response',
+            ],
+            true
+        );
+    }
+    private function generateWithGemini(
         string $prompt,
         bool $jsonMode = false,
         ?int $deadlineAtNanoseconds = null
