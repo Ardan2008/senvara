@@ -151,32 +151,117 @@ class GeminiService
         array $payload,
         ?int $deadlineAtNanoseconds
     ): Response {
-        for ($attempt = 0; $attempt < 2; $attempt++) {
+        $maxAttempts = 3;
+
+        $retryableStatuses = [429, 500, 502, 503, 504];
+
+        $backoffMicroseconds = [
+            500_000,
+            1_000_000,
+        ];
+
+        for ($attempt = 0; $attempt < $maxAttempts; $attempt++) {
             $remainingSeconds = $deadlineAtNanoseconds === null
                 ? self::REQUEST_TIMEOUT_SECONDS
                 : ($deadlineAtNanoseconds - hrtime(true)) / 1_000_000_000;
 
             if ($remainingSeconds <= 0.1) {
-                throw new GeminiRequestException('Gemini request budget is exhausted.', 'request_budget_exhausted');
+                throw new GeminiRequestException(
+                    'Gemini request budget is exhausted.',
+                    'request_budget_exhausted',
+                    null,
+                    null,
+                    null,
+                    null,
+                    false,
+                    $attempt
+                );
             }
 
-            $requestTimeout = min(self::REQUEST_TIMEOUT_SECONDS, $remainingSeconds);
+            $requestTimeout = min(
+                self::REQUEST_TIMEOUT_SECONDS,
+                $remainingSeconds
+            );
+
             try {
-                return Http::acceptJson()
+                $response = Http::acceptJson()
                     ->withHeaders(['x-goog-api-key' => $apiKey])
                     ->connectTimeout(min(self::CONNECT_TIMEOUT_SECONDS, $requestTimeout))
                     ->timeout($requestTimeout)
                     ->withOptions(['stream' => true])
                     ->post($url, $payload);
+
+                $status = $response->status();
+
+                if (! in_array($status, $retryableStatuses, true)) {
+                    return $response;
+                }
+
+                if ($attempt === $maxAttempts - 1) {
+                    throw new GeminiRequestException(
+                        'Gemini API request failed.',
+                        'provider_http_error',
+                        $status,
+                        null,
+                        null,
+                        null,
+                        true,
+                        $attempt
+                    );
+                }
+
+                $delay = $backoffMicroseconds[$attempt];
+
+                if ($deadlineAtNanoseconds !== null) {
+                    $remainingSeconds = (
+                        $deadlineAtNanoseconds - hrtime(true)
+                    ) / 1_000_000_000;
+
+                    if ($remainingSeconds <= ($delay / 1_000_000) + 0.1) {
+                        throw new GeminiRequestException(
+                            'Gemini API request failed.',
+                            'provider_http_error',
+                            $status,
+                            null,
+                            null,
+                            null,
+                            true,
+                            $attempt
+                        );
+                    }
+                }
+
+                $response->getBody()->close();
+
+                usleep($delay);
             } catch (ConnectionException $exception) {
                 $details = $this->transportFailureDetails($exception);
                 $retryable = $details['retryable'] ?? false;
 
-                if ($attempt === 0 && $retryable) {
-                    // Only pre-response DNS/connect failures are retried. A timeout
-                    // after request delivery may already have incurred provider cost.
-                    usleep(250_000);
+                if ($attempt < $maxAttempts - 1 && $retryable) {
+                    $delay = $backoffMicroseconds[$attempt];
 
+                    if ($deadlineAtNanoseconds !== null) {
+                        $remainingSeconds = (
+                            $deadlineAtNanoseconds - hrtime(true)
+                        ) / 1_000_000_000;
+
+                        if ($remainingSeconds <= ($delay / 1_000_000) + 0.1) {
+                            throw new GeminiRequestException(
+                                'Gemini API request failed.',
+                                $details['category'] ?? 'connection_failure',
+                                null,
+                                $details['exception_class'] ?? $exception::class,
+                                $details['code'] ?? null,
+                                $details['errno'] ?? null,
+                                true,
+                                $attempt,
+                                $exception
+                            );
+                        }
+                    }
+
+                    usleep($delay);
                     continue;
                 }
 
@@ -185,7 +270,11 @@ class GeminiService
                     $details['category'] ?? 'connection_failure',
                     null,
                     $details['exception_class'] ?? $exception::class,
-                    $details['code'] ?? (is_int($exception->getCode()) ? $exception->getCode() : null),
+                    $details['code'] ?? (
+                        is_int($exception->getCode())
+                        ? $exception->getCode()
+                        : null
+                    ),
                     $details['errno'] ?? null,
                     $retryable,
                     $attempt,
@@ -194,7 +283,10 @@ class GeminiService
             }
         }
 
-        throw new GeminiRequestException('Gemini API request failed.', 'connection_failure');
+        throw new GeminiRequestException(
+            'Gemini API request failed.',
+            'connection_failure'
+        );
     }
 
     /** @return array{category:string,exception_class:string,code:?int,errno:?int,retryable:bool}|null */
